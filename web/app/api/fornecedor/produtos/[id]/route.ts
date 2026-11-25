@@ -290,6 +290,38 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       });
     }
 
+    /** Admin agindo em nome do fornecedor é quem aprovaria mesmo — pedir aprovação pra si
+     * mesmo não faz sentido (achado/decisão 2026-11-25, mesmo padrão já aplicado em
+     * solicitar-exclusao-grupo/route.ts pro fluxo de exclusão). Aplica direto, sem passar
+     * por sku_alteracoes_pendentes. */
+    if (ctx.via === "admin") {
+      const { error: updErr } = await supabaseAdmin
+        .from("skus")
+        .update(dadosPropostos)
+        .eq("id", skuId)
+        .eq("org_id", ctx.org_id);
+      if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
+
+      const { data: skuAtualAdmin } = await supabaseAdmin
+        .from("skus")
+        .select(SKU_FIELDS)
+        .eq("id", skuId)
+        .single();
+
+      const msgsAdmin: string[] = [];
+      if (estoquePublicado) msgsAdmin.push("Estoque atualizado.");
+      if (tabelaPublicada) msgsAdmin.push("Tabela de medidas salva.");
+      if (detalhesPublicados) msgsAdmin.push("Características e dados do formulário publicados.");
+      msgsAdmin.push("Alterações salvas.");
+
+      return NextResponse.json({
+        ...skuAtualAdmin,
+        _enviado_para_analise: false,
+        _estoque_publicado: estoquePublicado,
+        mensagem: msgsAdmin.join(" "),
+      });
+    }
+
     // Se já existe pendência: mescla em dados_propostos (fornecedor pode corrigir antes do admin analisar)
     const { data: existente } = await supabaseAdmin
       .from("sku_alteracoes_pendentes")

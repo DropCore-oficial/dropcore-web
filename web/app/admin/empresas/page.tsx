@@ -114,11 +114,11 @@ export default function AdminEmpresasPage() {
   }, [orgId]);
 
   function irParaCatalogo(fornecedor: Fornecedor) {
-    const params = new URLSearchParams({
-      fornecedorId: fornecedor.id,
-      fornecedorNome: fornecedor.nome || "",
-    });
-    router.push(`/admin/catalogo?${params.toString()}`);
+    // Mesma tela/lista completa que o fornecedor usa (app/fornecedor/produtos/page.tsx),
+    // não a tela antiga de campos soltos (/admin/catalogo) — achado real 2026-11-24, Sr
+    // Stark: quer igual ao que o fornecedor vê, não uma versão reduzida.
+    const params = new URLSearchParams({ fornecedor_id: fornecedor.id });
+    router.push(`/admin/produtos-fornecedor?${params.toString()}`);
   }
 
   function irParaCatalogoSoLeitura(fornecedor: Fornecedor) {

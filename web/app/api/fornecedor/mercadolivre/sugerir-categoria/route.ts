@@ -6,41 +6,15 @@
  * token do Mercado Livre — só autentica o fornecedor pra não ficar aberto a qualquer um.
  */
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { resolverFornecedorContexto } from "@/lib/fornecedorAuth";
 import { mlSugerirCategoria, mlBuscarCaminhoCategoria } from "@/lib/mercadoLivreApiClient";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function getFornecedorFromToken(req: Request): Promise<{ fornecedor_id: string } | null> {
-  const auth = req.headers.get("authorization") ?? "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : null;
-  if (!token) return null;
-
-  const sbAnon = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false } }
-  );
-  const { data: userData, error: userErr } = await sbAnon.auth.getUser(token);
-  if (userErr || !userData?.user) return null;
-
-  const { data: member } = await supabaseAdmin
-    .from("org_members")
-    .select("fornecedor_id")
-    .eq("user_id", userData.user.id)
-    .not("fornecedor_id", "is", null)
-    .limit(1)
-    .maybeSingle();
-
-  if (!member?.fornecedor_id) return null;
-  return { fornecedor_id: member.fornecedor_id };
-}
-
 export async function GET(req: Request) {
   try {
-    const ctx = await getFornecedorFromToken(req);
+    const ctx = await resolverFornecedorContexto(req);
     if (!ctx) {
       return NextResponse.json({ error: "Não autenticado como fornecedor." }, { status: 401 });
     }

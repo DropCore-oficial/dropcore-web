@@ -273,6 +273,7 @@ export default function FornecedorProdutosPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { modoAdmin, fornecedorIdAdmin } = useFornecedorAdminContexto();
+  const produtosBase = modoAdmin ? "/admin/produtos-fornecedor" : "/fornecedor/produtos";
   const criarVariantesBase = modoAdmin ? "/admin/produtos-fornecedor/criar-variantes" : "/fornecedor/produtos/criar-variantes";
   const criarVariantesQs = modoAdmin ? `fornecedor_id=${fornecedorIdAdmin}` : "";
   function hrefCriarVariantes(editarGrupo?: string): string {
@@ -458,17 +459,19 @@ export default function FornecedorProdutosPage() {
     const ia = overrides.inativo ?? filtroInativo;
     const pe = overrides.pendente ?? filtroPendente;
     const params = new URLSearchParams();
+    if (modoAdmin && fornecedorIdAdmin) params.set("fornecedor_id", fornecedorIdAdmin);
     if (eb) params.set("estoqueBaixo", "1");
     if (ia) params.set("inativo", "1");
     if (pe) params.set("pendente", "1");
     const qs = params.toString();
-    return `/fornecedor/produtos${qs ? `?${qs}` : ""}`;
+    return `${produtosBase}${qs ? `?${qs}` : ""}`;
   }
 
   useEffect(() => {
-    if (pathname !== "/fornecedor/produtos") return;
+    if (pathname !== produtosBase) return;
     load();
-  }, [pathname]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname, produtosBase]);
 
   useEffect(() => {
     function onPointerDown(e: PointerEvent) {
@@ -1665,7 +1668,7 @@ export default function FornecedorProdutosPage() {
                             filhosVariantes={g.filhos}
                             representante={representante}
                             linkAlbum={getLinkFotos(representante, produtos) || representante.link_fotos}
-                            editHref={`/fornecedor/produtos/criar-variantes?editar=${encodeURIComponent(g.paiKey)}`}
+                            editHref={hrefCriarVariantes(g.paiKey)}
                             fornecedorExpedicao={fornecedorExpedicao}
                           />
                         </>

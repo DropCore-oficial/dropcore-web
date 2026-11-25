@@ -206,6 +206,14 @@ export async function middleware(req: NextRequest) {
   const isInviteRoute =
     /^\/api\/(fornecedor|seller)\/invite\/[^/]+$/.test(path);
   const isDadosBancariosConfirmar = path === "/api/fornecedor/dados-bancarios/confirmar";
+  // Achado ao vivo 2026-11-25: o otimizador de imagem do Next (`/_next/image`) busca a URL
+  // local internamente, servidor-pra-servidor, sem carregar cookie nenhum do navegador —
+  // qualquer foto nova (de qualquer fornecedor) quebrava aqui com 401 virando "not a valid
+  // image" no Next, só "funcionando" quando já tinha sido otimizada e cacheada em disco antes
+  // dessa trava existir. A própria rota já não faz nenhuma checagem de auth (só valida que a
+  // URL é do nosso Supabase Storage), então bloquear no middleware não protegia nada, só
+  // quebrava a otimização de imagem.
+  const isImagemProxy = path === "/api/fornecedor/produtos/imagem-proxy";
   // Achado ao vivo 2026-09-22: "Conectar Mercado Livre" é `<a href>` (navegação de página
   // inteira, não fetch) — só manda o cookie de sessão, nunca o Bearer token que o resto do
   // app usa. Sempre exigiu sessão aqui mesmo a rota em si nunca precisando (só monta a URL
@@ -219,7 +227,8 @@ export async function middleware(req: NextRequest) {
       path.startsWith("/api/fornecedor/")) &&
     !isInviteRoute &&
     !isDadosBancariosConfirmar &&
-    !isMercadoLivreConnect;
+    !isMercadoLivreConnect &&
+    !isImagemProxy;
   if (isApiProtected && !user) {
     // Verifica se há Bearer token no header (sellers/fornecedores usam token, não cookie)
     const authHeader = req.headers.get("authorization");
