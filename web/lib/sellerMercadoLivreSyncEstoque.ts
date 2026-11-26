@@ -6,6 +6,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   getValidMercadoLivreAccessToken,
   mlAtualizarEstoque,
+  mlItemEstaFechado,
   type MercadoLivreEstoqueAtualizacao,
 } from "@/lib/mercadoLivreApiClient";
 import { estoqueDisponivelParaVenda, aplicarEstoqueSegurancaMl } from "@/lib/skuGrupoEstoqueCalculo";
@@ -131,19 +132,38 @@ export async function syncMercadoLivreEstoqueSkusSeller(opts: {
     const [itemId, atualizacoes] = itens[i]!;
     const r = await mlAtualizarEstoque(itemId, atualizacoes, ctx);
     const skusDoItem = skusPorItem.get(itemId) ?? [];
+    let itemFechado = false;
     if (r.ok) {
       result.itens_atualizados += 1;
     } else {
       result.falhas.push({ ml_item_id: itemId, erro: r.erro });
-      await registrarMlSyncFalha({
-        orgId: opts.orgId,
-        sellerId: opts.sellerId,
-        fornecedorId: opts.fornecedorId,
-        tipo: "estoque_push",
-        sku: skusDoItem[0] ?? null,
-        mlItemId: itemId,
-        erro: r.erro,
-      });
+      // Achado real 2026-11-26 (Felipão/MLB8008986354): anúncio excluído no ML continuava
+      // recebendo tentativa de push pra sempre, sem nada parar o ciclo na origem (achando
+      // "esgotado" e recriando do zero a cada venda/reconciliação seguinte). Confere se o
+      // anúncio está `status: "closed"` só depois de já ter falhado (não em toda
+      // sincronização) — se estiver, remove o vínculo e desiste de vez desse item, em vez de
+      // registrar mais uma falha que nunca vai se resolver.
+      itemFechado = await mlItemEstaFechado(itemId, ctx);
+      if (itemFechado) {
+        await supabaseAdmin
+          .from("seller_mercadolivre_sku_map")
+          .delete()
+          .eq("seller_id", opts.sellerId)
+          .eq("ml_item_id", itemId);
+        for (const sku of skusDoItem) {
+          await resolverMlSyncFalha({ sellerId: opts.sellerId, tipo: "estoque_push", sku });
+        }
+      } else {
+        await registrarMlSyncFalha({
+          orgId: opts.orgId,
+          sellerId: opts.sellerId,
+          fornecedorId: opts.fornecedorId,
+          tipo: "estoque_push",
+          sku: skusDoItem[0] ?? null,
+          mlItemId: itemId,
+          erro: r.erro,
+        });
+      }
     }
     for (const sku of skusDoItem) {
       const skuUpper = sku.toUpperCase();
@@ -157,7 +177,7 @@ export async function syncMercadoLivreEstoqueSkusSeller(opts: {
       const divergente = r.ok && confirmado != null && enviado != null && confirmado !== enviado;
       const sucesso = r.ok && !divergente;
       const erro = !r.ok
-        ? r.erro
+        ? (itemFechado ? "Anúncio excluído/fechado no ML — vínculo removido, parou de tentar." : r.erro)
         : divergente
           ? `ML confirmou ${confirmado} no lugar de ${enviado} (PUT aceito mas valor final diferente)`
           : null;

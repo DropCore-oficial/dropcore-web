@@ -3472,6 +3472,44 @@ fornecedor já usa, parametrizando o fornecedor por fora da sessão.
   "Editar completo" (por grupo) e "Criar produto completo" (com fornecedor selecionado),
   linkando pro wizard novo com `?fornecedor_id=...`.
 
+## `ml_sync_falhas` esgotado não era terminal — reiniciava ciclo infinito pra erro permanente (achado 2026-11-26, confiança alta)
+
+Seller Felipão, SKU DJU003031 (fornecedor Djulios): 1130 tentativas acumuladas de
+`estoque_push`, 30 notificações pro admin + 5 pro seller em 36h, sempre o mesmo erro
+`"available_quantity is not modifiable."`. Investigado ao vivo direto na API do Mercado
+Livre (`GET /items/MLB8008986354` com o token do próprio seller): o anúncio está
+**`status: "closed", sub_status: ["deleted"]`** — excluído no ML desde 18/11. Não existe
+retry que resolva isso; **não há risco de oversell** (o anúncio nem está mais à venda).
+
+Causa raiz: `ml_sync_falhas_pendente_uniq` (índice único de dedup usado no `ON CONFLICT` de
+`fn_ml_sync_falha_registrar`) só cobre `status='pendente'`. Assim que uma falha esgota (100
+tentativas), fica invisível pro dedup — a PRÓXIMA tentativa (toda venda, toda reconciliação,
+o cron de 1min que redescobre anúncios direto na API do ML) cria uma linha NOVA do zero em
+vez de atualizar a esgotada, reiniciando 0→100 pra sempre. `fn_ml_sync_falhas_resumo_admin`
+soma pendente+esgotado dos últimos 48h — com o ciclo sempre recriando atividade "recente", o
+alerta (dedup de só 2h) nunca parava de re-disparar.
+
+Corrigido em `scripts/fix-ml-sync-falhas-esgotado-cooldown.sql`: índice único passa a cobrir
+`pendente` E `esgotado` (`ml_sync_falhas_ativo_uniq`); `fn_ml_sync_falha_registrar` reescrita
+pra, ao colidir com uma linha já `esgotado` há menos de 7 dias, **congelar** (não soma
+tentativa, não atualiza `erro`/`atualizado_em`) — sai sozinha da janela de 48h do alerta em
+vez de ficar "sempre recente". Esgotado com mais de 7 dias reabre um ciclo novo na MESMA
+linha (não cria outra), pro caso de o problema ter se resolvido sozinho do lado do ML nesse
+meio tempo. Dado existente deduplicado no mesmo script (só 1 grupo violava: as 4 linhas
+esgotadas repetidas do Felipão/DJU003031, mantida só a mais recente).
+
+**Atualização — pendência resolvida no mesmo dia**: Sr Stark pediu pra não ficar "fazendo
+trabalho à toa" nem no PRIMEIRO push falho, não só esperar o cooldown. Adicionado
+`mlItemEstaFechado(itemId, ctx)` (`lib/mercadoLivreApiClient.ts`) — GET leve
+(`?attributes=status,sub_status`) chamado SÓ depois de um push já ter falhado (não em toda
+sincronização, pra não dobrar chamada no caminho feliz). `sellerMercadoLivreSyncEstoque.ts`
+agora, ao ver `status: "closed"`, **remove na hora** a linha de `seller_mercadolivre_sku_map`
+daquele item (nunca mais encontrado pra tentar de novo) e chama `resolverMlSyncFalha` em vez
+de `registrarMlSyncFalha` — desiste do item na primeira falha confirmada, sem esperar
+esgotar 100 tentativas nem o cooldown de 7 dias. O cooldown do item anterior continua
+existindo como rede de segurança pra erro permanente que NÃO seja item fechado (ex.:
+catálogo/fulfillment bloqueando `available_quantity` num item ainda `active`).
+
 ## Pendências conhecidas
 
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").

@@ -1258,6 +1258,21 @@ export async function mlAtualizarEstoque(
   return { ok: true, confirmado };
 }
 
+/** Checa se um anúncio está permanentemente fora de jogo (`status: "closed"`, geralmente com
+ * `sub_status: ["deleted"]`) — achado real 2026-11-26 (seller Felipão, MLB8008986354): anúncio
+ * excluído no ML desde 18/11 continuava recebendo tentativa de push de estoque pra sempre,
+ * sempre falhando com "available_quantity is not modifiable.", sem nada parar o ciclo na
+ * origem. Chamar só quando um push já falhou (não em toda sincronização — ver
+ * `sellerMercadoLivreSyncEstoque.ts`), pra não dobrar o número de chamadas no caminho feliz. */
+export async function mlItemEstaFechado(itemId: string, ctx: MercadoLivreAuthContext): Promise<boolean> {
+  const res = await fetch(`${ML_API_BASE}/items/${itemId}?attributes=status,sub_status`, {
+    headers: { Authorization: `Bearer ${ctx.accessToken}` },
+  });
+  if (!res.ok) return false;
+  const json = (await res.json().catch(() => ({}))) as { status?: string; sub_status?: string[] };
+  return json.status === "closed";
+}
+
 /** Atualiza o preço do anúncio (`PUT /items/{id}`). Usada pelo Ulisses pra aplicar o
  * "preço mínimo seguro" calculado (rota `ulisses-aplicar-preco-seguro`). Arredonda pra 2
  * casas antes de mandar — achado ao vivo (2026-09-06): o ML rejeita com "Max. decimal
