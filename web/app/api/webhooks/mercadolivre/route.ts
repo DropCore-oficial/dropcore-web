@@ -33,6 +33,7 @@ import { gastoHojeReais, tetoHojeReais } from "@/lib/ai/gestorTiagoChatOrcamento
 import { reconciliarCancelamentoPedidoMl } from "@/lib/cancelamentoMlReconciliacao";
 import { detectarDevolucaoMlPorMlUserId, reavaliarDevolucoesAbertasPorMlUserId } from "@/lib/mlDevolucaoDeteccao";
 import { logCalibracaoDevolucaoMlPorMlUserId } from "@/lib/mlDevolucaoCalibracaoLog";
+import { detectarDisputasFornecedorPorMlUserId } from "@/lib/ai/gestorDisputasFornecedorDados";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -173,6 +174,10 @@ export async function POST(req: Request) {
     // Calibração temporária (2026-10-30) — ver mlDevolucaoCalibracaoLog.ts. Remover depois
     // de confirmar o sinal de entrega da devolução com um caso real.
     after(() => logCalibracaoDevolucaoMlPorMlUserId(mlUserId));
+    // Achado real 2026-11-26: antes só rodava dentro do gestor de IA "Amanda" (add-on
+    // pago) — reclamação real com evidência de seller sem o add-on nunca virava disputa
+    // nenhuma. Independente de add-on/saldo/teto, mesmo princípio da devolução acima.
+    after(() => detectarDisputasFornecedorPorMlUserId(mlUserId));
   }
 
   if (appConfere && TOPICS_PEDIDO.has(topic) && mlUserId && resource) {

@@ -3510,6 +3510,36 @@ esgotar 100 tentativas nem o cooldown de 7 dias. O cooldown do item anterior con
 existindo como rede de segurança pra erro permanente que NÃO seja item fechado (ex.:
 catálogo/fulfillment bloqueando `available_quantity` num item ainda `active`).
 
+## Disputa fornecedor x seller só rodava atrás do add-on pago — nenhum seller sem add-on tinha proteção (achado 2026-11-26, confiança alta)
+
+Investigando por pedido do Sr Stark ("como tá contestações?"): `seller_ai_disputas_fornecedor`
+tinha só 2 linhas no total, as duas de teste (ago/set, `fornecedor_id` nulo, seller já sem
+integração ML ativa) — removidas. Zero disputa real desde então, apesar de uso real
+constante do sistema (reclamação de comprador no ML é algo normal e recorrente).
+
+Causa raiz: `detectarDisputasFornecedor` (reclamação do ML com evidência real anexada pelo
+comprador — dinheiro de verdade decidindo quem arca com o custo, fornecedor ou seller) só
+era chamada de dentro do gestor de IA "Amanda" (Reputação & Atendimento), que exige o add-on
+pago `gestores_ia_addon_ativo`. **Nenhum seller real tem esse add-on ativo hoje** — ou seja,
+toda reclamação com evidência de todo seller, desde agosto, nunca virou disputa nenhuma,
+nunca foi revisada, fornecedor nunca foi notificado. Diferente da devolução
+(`detectarDevolucaoMl`), que já era explicitamente "independente de add-on/saldo/teto" desde
+o início (comentário no código já dizia isso) — disputa de fornecedor nunca teve esse
+tratamento.
+
+Corrigido: mesmo princípio da devolução, aplicado agora.
+- `detectarDisputasFornecedorPorMlUserId` (nova, `gestorDisputasFornecedorDados.ts`) chamada
+  direto no webhook `claims` (`app/api/webhooks/mercadolivre/route.ts`), sem gate de
+  add-on/saldo/teto.
+- `varrerDisputasFornecedorTodosSellers` + cron `dropcore-disputas-fornecedor-varredura`
+  (04h30 UTC, 1x/dia — logo depois da varredura de devolução às 04h, mesmo horário de pouco
+  tráfego) — rede de segurança pro caso o webhook não chegar, mesmo padrão de
+  `ml-devolucao-varredura`. Ver `scripts/add-disputas-fornecedor-varredura-cron.sql`.
+- Testado ao vivo contra produção: 2 sellers com reclamação aberta verificados, 0 erro.
+
+**Confiança alta** — a causa (gate de add-on que nenhum seller tem) é fato conferido direto
+no banco (`gestores_ia_addon_ativo = false` em todo seller ativo hoje), não inferência.
+
 ## Pendências conhecidas
 
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").

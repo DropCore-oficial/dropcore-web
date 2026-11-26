@@ -129,6 +129,75 @@ export async function detectarDisputasFornecedor(
   return { reclamacoes_verificadas: reclamacoes.length, casos_novos: casosNovos };
 }
 
+/** Dispara `detectarDisputasFornecedor` a partir do `user_id` do webhook do ML (tópico
+ * "claims") — achado real 2026-11-26: essa detecção só rodava dentro do gestor de IA "Amanda"
+ * (add-on pago `gestores_ia_addon_ativo`), então nenhum seller sem o add-on tinha disputa
+ * nenhuma detectada, mesmo com reclamação real e evidência anexada pelo comprador — dinheiro
+ * de verdade (quem arca com o custo, fornecedor ou seller) sem revisão nenhuma. Chamado
+ * direto no webhook, independente de add-on/saldo/teto — mesmo princípio já usado pra
+ * devolução (ver `detectarDevolucaoMlPorMlUserId` em `mlDevolucaoDeteccao.ts`). */
+export async function detectarDisputasFornecedorPorMlUserId(mlUserId: string): Promise<void> {
+  try {
+    const { data: integ } = await supabaseAdmin
+      .from("seller_mercadolivre_integrations")
+      .select("seller_id")
+      .eq("ml_user_id", mlUserId)
+      .maybeSingle();
+    if (!integ?.seller_id) return;
+
+    const { data: sellerRow } = await supabaseAdmin
+      .from("sellers")
+      .select("org_id")
+      .eq("id", integ.seller_id)
+      .maybeSingle();
+    if (!sellerRow?.org_id) return;
+
+    await detectarDisputasFornecedor(integ.seller_id, sellerRow.org_id);
+  } catch (e) {
+    console.error("[webhook mercadolivre] erro ao detectar disputa fornecedor:", e);
+  }
+}
+
+/** Rede de segurança — varre TODO seller com integração ML ativa (independente de add-on),
+ * igual `varrerDevolucoesMlTodosSellers` — cobre o caso do webhook nunca chegar. */
+export async function varrerDisputasFornecedorTodosSellers(): Promise<{
+  sellersVarridos: number;
+  casosNovos: number;
+  erros: number;
+}> {
+  const { data: integracoes, error: integErr } = await supabaseAdmin
+    .from("seller_mercadolivre_integrations")
+    .select("seller_id")
+    .not("ml_user_id", "is", null);
+  if (integErr || !integracoes) {
+    console.error("[varredura-disputas-fornecedor] erro ao listar integrações:", integErr?.message);
+    return { sellersVarridos: 0, casosNovos: 0, erros: 1 };
+  }
+
+  const sellerIds = [...new Set(integracoes.map((i) => i.seller_id as string))];
+  const { data: sellersRows } = await supabaseAdmin.from("sellers").select("id, org_id").in("id", sellerIds);
+  const orgIdPorSeller = new Map((sellersRows ?? []).map((s) => [s.id as string, s.org_id as string]));
+
+  let sellersVarridos = 0;
+  let casosNovos = 0;
+  let erros = 0;
+
+  for (const sellerId of sellerIds) {
+    const orgId = orgIdPorSeller.get(sellerId);
+    if (!orgId) continue;
+    try {
+      const resultado = await detectarDisputasFornecedor(sellerId, orgId);
+      if (resultado.reclamacoes_verificadas > 0) sellersVarridos++;
+      casosNovos += resultado.casos_novos;
+    } catch (e) {
+      erros++;
+      console.error(`[varredura-disputas-fornecedor] erro no seller ${sellerId}:`, e);
+    }
+  }
+
+  return { sellersVarridos, casosNovos, erros };
+}
+
 const MEDIA_TYPE_POR_EXTENSAO: Record<string, string> = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
