@@ -8,7 +8,7 @@ import { PDFDocument, degrees } from "pdf-lib";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { decryptSellerErpSecret, encryptSellerErpSecret } from "@/lib/sellerErpSecretBox";
 import { refreshMercadoLivreAccessToken, computeMercadoLivreAccessTokenExpiresAt } from "@/lib/mercadoLivreOAuth";
-import { normalizarTextoMl } from "@/lib/mercadoLivreAtributoMatch";
+import { normalizarTextoMl, melhorValorPermitidoMl } from "@/lib/mercadoLivreAtributoMatch";
 
 const ML_API_BASE = "https://api.mercadolibre.com";
 
@@ -752,7 +752,9 @@ export async function mlBuscarCaminhoCategoria(categoryId: string, ctx?: Mercado
 }
 
 export type MercadoLivreCriarAnuncioInput = {
-  titulo: string;
+  /** Omitir (undefined) só no caso raro de `family_name` + guia de medidas juntos — ver
+   * comentário em `title` abaixo. Nos demais casos é sempre obrigatório. */
+  titulo?: string;
   categoryId: string;
   /** Em reais — convertido pra centavos arredondados antes de mandar, igual o resto do arquivo. */
   preco: number;
@@ -811,7 +813,14 @@ export async function mlCriarAnuncio(
       // passa de 60 caracteres pra categorias que limitam isso (ex. MLB107292) — ML recusa
       // com "does not support titles greater than 60 characters long". Trunca aqui, não só
       // no chamador, pra cobrir qualquer caller futuro (mesmo padrão de `mlCriarGuiaMedidas`).
-      title: input.titulo.slice(0, 60),
+      // Achado real 2026-11-25 (Noblesse, fallback de family_name + guia de medidas juntos):
+      // nessa combinação específica (nunca mandada junto até o fallback de family_name
+      // existir) o ML recusa com "The fields [title] are invalid for requested call" — ou
+      // seja, o achado de 2026-11-24 acima ("title sempre, independente de family_name") vale
+      // só quando NÃO tem guia de medidas também; com os três juntos (title+family_name+
+      // SIZE_GRID) o `title` vira inválido. `titulo` fica opcional só pra cobrir esse caso raro
+      // — quem chama decide quando omitir (ver `publicar-anuncio/route.ts`).
+      ...(input.titulo ? { title: input.titulo.slice(0, 60) } : {}),
       ...(input.familyName ? { family_name: input.familyName } : {}),
       category_id: input.categoryId,
       price: Math.round(input.preco * 100) / 100,
@@ -845,11 +854,18 @@ export async function mlCriarAnuncio(
     if (process.env.NODE_ENV === "development") {
       console.error("[mlCriarAnuncio] resposta crua do ML:", JSON.stringify(json));
     }
+    // Achado real 2026-11-25 (Noblesse): `cause[].message` às vezes vem vazio e só sobra
+    // `cause[].code` tipo "body.invalid_fields" — um código genérico, sem dizer QUAL campo é
+    // inválido. Antes isso virava o erro inteiro mostrado pro seller/admin, impossível de
+    // diagnosticar sem olhar o log cru. Agora sempre junta `json.message` (nível raiz, que o
+    // ML às vezes usa pra listar os campos de verdade) com os detalhes de `cause`, em vez de
+    // escolher só um dos dois.
     const causa = json.cause
-      ?.map((c) => c.message ?? c.error_message ?? c.code ?? c.error_code)
+      ?.map((c) => [c.message, c.error_message, c.code, c.error_code].filter(Boolean).join(" / "))
       .filter(Boolean)
       .join("; ");
-    return { ok: false, erro: causa || json.message || json.error || `HTTP ${res.status}` };
+    const erro = [json.message, json.error, causa].filter(Boolean).join(" — ") || `HTTP ${res.status}`;
+    return { ok: false, erro };
   }
   if (!json.id) return { ok: false, erro: "Mercado Livre não retornou o id do anúncio criado." };
   return { ok: true, itemId: json.id, permalink: json.permalink ?? mlItemPermalink(json.id) };
@@ -940,6 +956,22 @@ export type MercadoLivreCriarGuiaMedidasInput = {
   generoId: string;
   generoNome: string;
   linhas: MercadoLivreMedidaLinha[];
+  /** Valores aceitos pelo atributo `SIZE` dessa categoria — achado real 2026-11-25 (Consenso,
+   * vestido "tamanho único"): mandar o texto cru do tamanho (`"ÚNICO"`, maiúsculo) sem casar
+   * contra a lista de valores aceitos pelo ML é recusado — a categoria tem um valor próprio
+   * (ex. `"Único"`) que `melhorValorPermitidoMl` já sabe achar (mesma função usada no atributo
+   * de Tamanho do item). Opcional pra não quebrar quem já chama sem isso; sem lista, mantém o
+   * texto cru (comportamento de antes). */
+  valoresPermitidosTamanho?: string[];
+  /** Valores aceitos pelo atributo `FILTRABLE_SIZE` — LISTA DIFERENTE da de `SIZE` (conferido
+   * direto em `GET /categories/{id}/attributes`: pra "Vestidos" `FILTRABLE_SIZE` só tem
+   * letra/faixa de idade, nunca `"Único"`). Apesar de vir marcado `hidden`+`read_only` no
+   * atributo do ITEM, a criação da guia (`POST /catalog/charts`) exige ele mesmo assim
+   * ("Required attribute FILTRABLE_SIZE was not found" ao tirar de vez — achado real
+   * 2026-11-25, Consenso, 3ª tentativa). Sem valor compatível com "tamanho único" nessa lista,
+   * decisão confirmada com o Sr Stark: usa "M" como aproximação só pro filtro interno do ML —
+   * o valor real ("Único") continua correto em `SIZE`, visível pro comprador. */
+  valoresPermitidosFiltrableSize?: string[];
 };
 
 /** Cria uma guia de medidas customizada (`measure_type: CLOTHING_MEASURE`) a partir da
@@ -975,10 +1007,23 @@ export async function mlCriarGuiaMedidas(
             return typeof valor === "number" && attrId ? { id: attrId, values: [{ name: `${valor} cm` }] } : null;
           })
           .filter((a): a is { id: string; values: { name: string }[] } => a !== null);
+        const tamanhoResolvido = input.valoresPermitidosTamanho
+          ? (melhorValorPermitidoMl(l.tamanho, input.valoresPermitidosTamanho) ?? l.tamanho)
+          : l.tamanho;
+        // Achado real 2026-11-25 (Consenso, "tamanho único"): tirar `FILTRABLE_SIZE` de vez
+        // (por ele vir `hidden`+`read_only` no atributo do item) quebrou de outro jeito — a
+        // criação da guia EXIGE ele mesmo assim ("Required attribute FILTRABLE_SIZE was not
+        // found"). E a lista de valores aceitos de `FILTRABLE_SIZE` é DIFERENTE da de `SIZE`
+        // (só letra/faixa de idade, sem "Único") — decisão confirmada com o Sr Stark: usa "M"
+        // como aproximação só pro filtro interno do ML quando não existe valor correto; `SIZE`
+        // continua com o valor real, é o que o comprador vê.
+        const filtrableSizeResolvido = input.valoresPermitidosFiltrableSize
+          ? (melhorValorPermitidoMl(l.tamanho, input.valoresPermitidosFiltrableSize) ?? "M")
+          : tamanhoResolvido;
         return {
           attributes: [
-            { id: "SIZE", values: [{ name: l.tamanho }] },
-            { id: "FILTRABLE_SIZE", values: [{ name: l.tamanho }] },
+            { id: "SIZE", values: [{ name: tamanhoResolvido }] },
+            { id: "FILTRABLE_SIZE", values: [{ name: filtrableSizeResolvido }] },
             ...atributosMedida,
           ],
         };
@@ -1000,7 +1045,12 @@ export async function mlCriarGuiaMedidas(
   for (const row of json.rows ?? []) {
     const sizeAttr = row.attributes?.find((a) => a.id === "SIZE");
     const tamanho = sizeAttr?.values?.[0]?.name;
-    if (tamanho) rowIdPorTamanho[tamanho] = row.id;
+    // Chave sempre maiúscula — todo lookup desse mapa (publicar-anuncio/route.ts, cache em
+    // `seller_produto_ml_guia_medidas_cache`) usa `tamanho.toUpperCase()`. Sem isso, o valor
+    // "oficial" devolvido pelo ML pro tamanho (ex. "Único", misto) não bateria com a chave
+    // maiúscula da busca e a variante publicaria sem SIZE_GRID_ID (achado real 2026-11-25,
+    // junto do fix de casar `tamanho` contra os valores aceitos do ML acima).
+    if (tamanho) rowIdPorTamanho[tamanho.toUpperCase()] = row.id;
   }
   return { ok: true, chartId: String(json.id), rowIdPorTamanho };
 }

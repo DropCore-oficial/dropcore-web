@@ -276,6 +276,12 @@ export async function POST(req: Request) {
       if (linhasComMedida.length > 0 && marcaAtributo && generoAtributo) {
         const generoId = await mlBuscarIdValorAtributo(mercadoLivre.categoryId, "GENDER", generoAtributo);
         if (generoId) {
+          // Achado real 2026-11-25 (Consenso, vestido "tamanho único"): `SIZE` e
+          // `FILTRABLE_SIZE` têm listas de valores aceitos DIFERENTES pra essa categoria — `SIZE`
+          // tem "Único", `FILTRABLE_SIZE` só tem letra/faixa de idade (ver comentário em
+          // `mlCriarGuiaMedidas` sobre o fallback pra "M" quando não existe valor compatível).
+          const atributoTamanhoGuia = categoriaAtributos.find((a) => a.id === "SIZE");
+          const atributoFiltrableSizeGuia = categoriaAtributos.find((a) => a.id === "FILTRABLE_SIZE");
           const resultadoGuia = await mlCriarGuiaMedidas(
             {
               // `grupoKey` + pedaço do seller.id sempre primeiro (nunca cortado pelo limite de
@@ -301,6 +307,8 @@ export async function POST(req: Request) {
               generoId,
               generoNome: generoAtributo,
               linhas: linhasComMedida,
+              valoresPermitidosTamanho: atributoTamanhoGuia?.valoresPermitidos,
+              valoresPermitidosFiltrableSize: atributoFiltrableSizeGuia?.valoresPermitidos,
             },
             ctx
           );
@@ -502,27 +510,40 @@ export async function POST(req: Request) {
     const descricaoVariante = `${descricaoBase}\n\nGarantia do vendedor: 7 dias`;
     const fotosVariante = [r.imagem_url!.trim(), ...((r.imagens_extra ?? []).filter((u) => Boolean(u?.trim())))];
 
-    const resultado = await mlCriarAnuncio(
-      {
-        titulo: tituloVariante || r.sku,
-        categoryId: mercadoLivre.categoryId,
-        preco: calcularPrecoAncora(custoTotal, MULTIPLICADOR_PRECO_ANCORA_ML),
-        quantidadeDisponivel: Math.floor(Number(r.estoque_atual ?? 0)),
-        skuVendedor: r.sku,
-        fotosUrl: fotosVariante,
-        descricao: descricaoVariante,
-        atributos: [...(mercadoLivre.atributos ?? []), ...atributosProdutoExtras, ...atributosEmbalagem, ...atributosVariante],
-        // Achado real 2026-11-24 (Ravelle, depois do fix de title acima): ML ainda recusa com
-        // "The field family name is invalid" quando `family_name` vai junto com
-        // `SIZE_GRID_ID`/`SIZE_GRID_ROW_ID` (categoria que exige guia de medidas) — mesma
-        // família de restrição já conhecida de "`variations` + `family_name` juntos" (ver
-        // `mlCriarAnuncioComVariacoes`, removida). Categoria com guia de medidas publica cada
-        // variante como item independente (sem agrupamento visual por `family_name`) em vez
-        // de falhar 100% das variantes.
-        familyName: exigeGuiaMedidas ? undefined : titulo,
-      },
-      ctx
-    );
+    const baseAnuncio = {
+      titulo: tituloVariante || r.sku,
+      categoryId: mercadoLivre.categoryId,
+      preco: calcularPrecoAncora(custoTotal, MULTIPLICADOR_PRECO_ANCORA_ML),
+      quantidadeDisponivel: Math.floor(Number(r.estoque_atual ?? 0)),
+      skuVendedor: r.sku,
+      fotosUrl: fotosVariante,
+      descricao: descricaoVariante,
+      atributos: [...(mercadoLivre.atributos ?? []), ...atributosProdutoExtras, ...atributosEmbalagem, ...atributosVariante],
+    };
+    // Achado real 2026-11-24 (Ravelle): com guia de medidas (SIZE_GRID_ID/SIZE_GRID_ROW_ID),
+    // `family_name` às vezes é recusado como inválido — "The field family name is invalid".
+    // Achado real 2026-11-25 (Noblesse, mesma categoria MLB107292, guia de medidas igual):
+    // omitir `family_name` nesse caso às vezes é recusado como FALTANDO — "The body does not
+    // contains some or none of the following properties [family_name]". A exigência do ML não
+    // depende só da categoria/guia (os dois casos são idênticos nisso) — por isso tenta com o
+    // valor "mais provável" pra esse caso primeiro e, se o ML reclamar especificamente de
+    // `family_name` (faltando OU inválido), tenta de novo com o valor oposto antes de desistir.
+    const familyNamePreferido = exigeGuiaMedidas ? undefined : titulo;
+    let resultado = await mlCriarAnuncio({ ...baseAnuncio, familyName: familyNamePreferido }, ctx);
+
+    if (!resultado.ok && /family[_ ]?name/i.test(resultado.erro)) {
+      const familyNameAlternativo = familyNamePreferido ? undefined : titulo;
+      // Achado real 2026-11-25 (Noblesse, 2ª tentativa): `family_name` + guia de medidas
+      // (SIZE_GRID_ID/ROW_ID) juntos — combinação nunca mandada antes desse fallback existir —
+      // faz o ML recusar com "The fields [title] are invalid for requested call". Omite
+      // `titulo` só nesse caso específico (`exigeGuiaMedidas` true E o retry está ativando
+      // `family_name`); fora dele `titulo` continua sempre obrigatório (achado 2026-11-24).
+      const omitirTitulo = exigeGuiaMedidas && Boolean(familyNameAlternativo);
+      resultado = await mlCriarAnuncio(
+        { ...baseAnuncio, titulo: omitirTitulo ? undefined : baseAnuncio.titulo, familyName: familyNameAlternativo },
+        ctx
+      );
+    }
 
     if (!resultado.ok) {
       ignoradas.push({ sku: r.sku, motivo: `Mercado Livre recusou: ${resultado.erro}` });

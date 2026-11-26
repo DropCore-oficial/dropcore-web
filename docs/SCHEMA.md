@@ -3319,6 +3319,86 @@ não testado ao vivo (sem acesso à API do ML neste ambiente); confirmar no pró
 bugs do mesmo fluxo) confirmou que o erro de `family_name` sumiu de vez. Apareceu um 4º erro,
 já corrigido — ver próxima seção.
 
+**Atualização 2026-11-25 — a regra acima não é universal, revertida pra fallback com retry**:
+seller Noblesse, MESMA categoria MLB107292, MESMA guia de medidas (SIZE_GRID_ID/ROW_ID
+funcionando, cache reaproveitado), e as 9 variantes do grupo DJU002000 foram recusadas 9/9 com
+o erro OPOSTO: `"The body does not contains some or none of the following properties
+[family_name]"` — ou seja, pra esse produto o ML **exige** `family_name`, mesmo com guia de
+medidas presente, contradizendo a premissa de que "guia de medidas ⇒ nunca mandar
+family_name" documentada acima. Como os dois casos são idênticos em categoria/guia e tiveram
+exigência oposta do ML, a causa real não é a categoria nem a presença da guia — não
+identificada. Corrigido com fallback adaptativo em vez de uma regra fixa: tenta publicar com o
+valor "mais provável" de `family_name` pra aquele caso (mesma heurística de antes); se o ML
+recusar citando especificamente `family_name` (faltando OU inválido — regex
+`/family[_ ]?name/i` no texto do erro), tenta de novo uma vez só com o valor oposto antes de
+desistir da variante. Ver `mlCriarAnuncio` chamado 2x em `publicar-anuncio/route.ts`.
+**Confiança média** — resolve os dois casos conhecidos (Ravelle/Lannabella e Noblesse), mas a
+causa raiz real da exigência variar continua desconhecida; se aparecer um 3º padrão de erro
+devolvido pelo ML citando `family_name` que o regex/fallback não cubra, registrar aqui.
+
+**Atualização 2026-11-25 — 2ª tentativa da Noblesse revelou um 3º conflito**: antes dessa
+mensagem de erro ficar mais detalhada (ver seção de melhoria do `causa` em
+`mlCriarAnuncio`), a 2ª tentativa (fallback acima, ligando `family_name` de volta) falhava
+com um código genérico sem dizer o quê. Com a mensagem completa, ficou claro: `family_name` +
+guia de medidas (`SIZE_GRID_ID`/`SIZE_GRID_ROW_ID`) juntos — combinação que literalmente nunca
+tinha sido mandada pro ML antes desse fallback existir (o fix de 24/11 foi criado exatamente
+pra NUNCA deixar isso acontecer) — faz o ML recusar com `"The fields [title] are invalid for
+requested call"`. Ou seja, o achado de 2026-11-24 ("manda `title` sempre, independente de
+`family_name`") só vale quando NÃO tem guia de medidas junto; com os três (`title` +
+`family_name` + `SIZE_GRID_ID`) o `title` vira o campo inválido. Corrigido: `titulo` virou
+opcional em `mlCriarAnuncio`, e o fallback de `publicar-anuncio/route.ts` omite `titulo` só
+nessa combinação específica (guia de medidas presente E o retry ativando `family_name`) — fora
+dela `titulo` continua sempre obrigatório. **Confiança alta** — mensagem do ML é literal.
+Também corrigido en passant: a extração de erro de `mlCriarAnuncio` só mostrava
+`cause[].code` genérico (ex. `"body.invalid_fields"`) quando `cause[].message` vinha vazio,
+escondendo justamente esse tipo de detalhe — agora sempre junta a mensagem de nível raiz do
+ML (`json.message`) também, não só uma das duas.
+
+## Guia de medidas: 2 achados separados num vestido "tamanho único" (Consenso, 2026-11-25)
+
+Retry real, seller Consenso, categoria Vestidos/`DRESSES` (`CON001000`) — 2 problemas
+diferentes no mesmo erro de criação de guia de medidas:
+
+1. **Dado faltando, não é bug**: `DRESSES` exige busto+cintura+quadril+comprimento TODOS
+   juntos (ver comentário em `ATRIBUTO_MEDIDA_POR_DOMINIO`); esse produto só tinha
+   busto/cintura/comprimento cadastrado — ML recusa com `"Required attribute
+   GARMENT_HIP_WIDTH_FROM was not found"`. Precisa o fornecedor/admin preencher Quadril pela
+   tela normal — não dá pra inventar o valor.
+2. **Bug de código real — 1ª hipótese (errada) e causa raiz de verdade**: `mlCriarGuiaMedidas`
+   mandava o tamanho cru (`"ÚNICO"`, maiúsculo) direto nos atributos `SIZE`/`FILTRABLE_SIZE`
+   da guia — ML recusa com `"Value ÚNICO in attribute FILTRABLE_SIZE is incorrect"`. Primeira
+   correção (casar `tamanho` contra `valoresPermitidos` antes de montar os dois atributos,
+   mesmo princípio de `melhorValorPermitidoMl` já usado no atributo de Tamanho do item) **não
+   resolveu** no retry real — o erro persistiu idêntico. Conferido direto em
+   `GET /categories/MLB108704/attributes` (endpoint público do ML, sem precisar de token): o
+   atributo `FILTRABLE_SIZE` tem `tags: {hidden: true, read_only: true}` — é um atributo
+   **calculado pelo próprio ML a partir de `SIZE`**, não é pra mandar valor nenhum nele. Pra
+   "Vestidos" ele nem tem `"Único"` na lista de valores (só letra P/M/G/... e faixa de idade de
+   roupa infantil) — por isso NENHUM valor mandado ali teria funcionado, a hipótese de
+   "só precisa casar o valor certo" estava errada. `SIZE` (não `read_only`) já tem `"Único"` na
+   própria lista e segue recebendo o valor casado normalmente. Corrigido de verdade: tirado
+   `FILTRABLE_SIZE` de `mlCriarGuiaMedidas` por completo — só `SIZE` vai pros atributos da
+   linha da guia. `valoresPermitidosTamanho` continua existindo, agora buscando
+   `categoriaAtributos.find(SIZE)` (não mais `FILTRABLE_SIZE ?? SIZE`).
+   Efeito colateral corrigido junto: a chave de `rowIdPorTamanho` (usada tanto na publicação
+   quanto no cache `seller_produto_ml_guia_medidas_cache`) agora é sempre `.toUpperCase()` na
+   origem — antes vinha com a casing que o ML decidisse devolver pro `SIZE` (ex. `"Único"`,
+   misto), que não batia com a busca (`r.tamanho.trim().toUpperCase()`) e deixava a variante
+   publicar sem `SIZE_GRID_ID` silenciosamente.
+   **Atualização — retry real tirando `FILTRABLE_SIZE` de vez quebrou de outro jeito**: ML
+   recusou com `"Required attribute FILTRABLE_SIZE was not found in row SIZE Único"` — apesar
+   de `hidden`+`read_only` no atributo do item, a criação da guia (`POST /catalog/charts`)
+   exige ele mesmo assim. E sua lista de valores aceitos é DIFERENTE da de `SIZE` (só
+   letra/faixa de idade, sem nenhum equivalente a "tamanho único"). Decisão confirmada com o
+   Sr Stark: quando não existe valor de `FILTRABLE_SIZE` compatível com o tamanho real, usa
+   `"M"` como aproximação só pro filtro interno do ML — `SIZE` continua com o valor real
+   (`"Único"`), que é o que o comprador vê. `mlCriarGuiaMedidas` ganhou
+   `valoresPermitidosFiltrableSize` (lista própria, separada de `valoresPermitidosTamanho` que
+   é só de `SIZE`) com esse fallback pra `"M"`.
+   **Confiança média** — a parte `hidden`+`read_only` continua sendo fato conferido na API; o
+   fallback pra "M" é decisão de produto (convenção), não uma descoberta técnica — **ainda não
+   confirmado com retry real** depois desse 3º ajuste.
+
 ## Título de variante passava de 60 caracteres pra categoria MLB107292 (achado 2026-11-24, confiança alta)
 
 4º erro da cadeia, seller Lannabella: `"Category MLB107292 does not support titles greater

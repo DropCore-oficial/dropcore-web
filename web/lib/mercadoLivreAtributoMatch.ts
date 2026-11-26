@@ -31,24 +31,38 @@ const CHAVES_POR_PAPEL: Record<PapelAtributoMl, string[]> = {
   tamanho: ["size", "talla", "tamanho"],
 };
 
+/** Quebra em palavras (separador = qualquer não-alfanumérico) — usado pra casar "papel" por
+ * PALAVRA INTEIRA, não substring crua. Achado real 2026-11-25 (Consenso, vestido): atributos
+ * `IS_OVERSIZE`/`IS_OVERSIZED_FIT` (tipo de caimento, nada a ver com tamanho) contêm "size"
+ * como SUBSTRING ("over-SIZE"/"over-SIZE-d") e casavam errado com o papel "tamanho" via
+ * `.includes()`, mandando "Único" num atributo booleano de caimento — ML recusa com
+ * "Attribute [IS_OVERSIZED_FIT] is not valid". Palavra inteira ("size" sozinho, não dentro de
+ * "oversize") evita essa classe de falso positivo sem precisar de exclusão manual pra cada
+ * atributo novo que por acaso contenha a substring. */
+function palavrasMl(s: string): string[] {
+  return s.split(/[^a-z0-9]+/).filter(Boolean);
+}
+
 /** `null` quando o atributo não bate com nenhum papel conhecido (ex.: Gênero) — nesse caso não tem como auto-resolver, precisa de preenchimento manual. */
 export function papelAtributoMl(attr: { id: string; name: string }): PapelAtributoMl | null {
   const idNorm = normalizarTextoMl(attr.id);
   const nameNorm = normalizarTextoMl(attr.name);
   // SIZE_GRID_ID/SIZE_GRID_ROW_ID são referência técnica a guia de tamanhos do ML (um ID de
-  // catálogo, não o tamanho em si) — "size_grid_id" contém "size" e seria casado errado com
-  // o papel "tamanho" sem essa exclusão, mandando "P"/"M" num campo que espera um ID técnico
+  // catálogo, não o tamanho em si) — "size" aparece como PALAVRA INTEIRA aqui (não resolve só
+  // com o fix de palavra inteira acima), mandando "P"/"M" num campo que espera um ID técnico
   // (confirmado ao vivo 2026-11-15: ML recusa com "Attribute [SIZE_GRID_ID] is not valid").
   if (idNorm.includes("grid")) return null;
   // MAIN_COLOR já tem tratamento dedicado em publicar-anuncio/route.ts (matcher mais
-  // permissivo, `melhorValorPermitidoMlPorConteudo`) — "main_color" contém "color", então sem
-  // essa exclusão o loop genérico de "cor" casava de novo e empurrava um 2º valor pro MESMO
-  // atributo (achado real 2026-11-24, Lannabella/DJU003001: ML recusou "Attribute MAIN_COLOR
-  // has too many values (2)" só pra cor "Preto", simples o bastante pra bater nos dois
-  // matchers ao mesmo tempo — mesmo princípio da exclusão de SIZE_GRID_ID acima).
+  // permissivo, `melhorValorPermitidoMlPorConteudo`) — "main_color" tem "color" como palavra
+  // inteira, então sem essa exclusão o loop genérico de "cor" casava de novo e empurrava um 2º
+  // valor pro MESMO atributo (achado real 2026-11-24, Lannabella/DJU003001: ML recusou
+  // "Attribute MAIN_COLOR has too many values (2)" só pra cor "Preto", simples o bastante pra
+  // bater nos dois matchers ao mesmo tempo — mesmo princípio da exclusão de SIZE_GRID_ID acima).
   if (idNorm === "main_color") return null;
+  const palavrasId = palavrasMl(idNorm);
+  const palavrasName = palavrasMl(nameNorm);
   for (const papel of Object.keys(CHAVES_POR_PAPEL) as PapelAtributoMl[]) {
-    if (CHAVES_POR_PAPEL[papel].some((k) => idNorm.includes(k) || nameNorm.includes(k))) return papel;
+    if (CHAVES_POR_PAPEL[papel].some((k) => palavrasId.includes(k) || palavrasName.includes(k))) return papel;
   }
   return null;
 }
