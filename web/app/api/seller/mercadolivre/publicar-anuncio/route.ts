@@ -24,6 +24,7 @@ import {
   mlGuiaMedidasCompleta,
 } from "@/lib/mercadoLivreApiClient";
 import { sellerCustoTotalPagoUnitario } from "@/lib/sellerCustoTotalPago";
+import { aplicarEstoqueSegurancaMl } from "@/lib/skuGrupoEstoqueCalculo";
 import { PESO_KG_MIN_PLAUSIVEL } from "@/lib/skuPesoPlausivel";
 import { calcularPrecoAncora } from "@/lib/margemCalculo";
 import { resolverDetalhesProdutoJson, grupoKeyFromSku } from "@/lib/detalhesProdutoJson";
@@ -144,14 +145,20 @@ export async function POST(req: Request) {
 
   // Candidatas: variantes de verdade (tem cor/tamanho), com estoque, foto e custo — "exceto o
   // que não tem" essas 3 coisas, não bloqueia a publicação do resto do grupo por causa delas.
+  // Achado real 2026-11-26 (Lannabella): publicar usava `estoque_atual` cru, sem a mesma
+  // margem de segurança (`aplicarEstoqueSegurancaMl`, ≤5 unidades vira 0) que a sincronização
+  // de estoque já aplicava depois de publicado — um produto com 5 unidades publicava
+  // mostrando "5 disponíveis" e na sincronização seguinte já zerava sozinho, inconsistente
+  // (e por um instante arriscava vender a última unidade sem a margem de segurança valer).
+  // Agora os dois usam a mesma função — nunca publica o que a sincronização zeraria.
   const candidatas = (filhos.length > 0 ? filhos : [base]).filter((r) => {
-    const estoque = Number(r.estoque_atual ?? 0);
+    const estoque = aplicarEstoqueSegurancaMl(Number(r.estoque_atual ?? 0));
     const custo = sellerCustoTotalPagoUnitario(r.custo_base, r.custo_dropcore);
     return estoque > 0 && Boolean(r.imagem_url?.trim()) && Boolean(custo && custo > 0);
   });
   if (candidatas.length === 0) {
     return NextResponse.json(
-      { error: "Nenhuma variante deste produto tem estoque + foto + custo ao mesmo tempo — não há o que publicar." },
+      { error: "Nenhuma variante deste produto tem estoque acima da margem de segurança (mín. 6 un.) + foto + custo ao mesmo tempo — não há o que publicar." },
       { status: 422 }
     );
   }
@@ -514,7 +521,7 @@ export async function POST(req: Request) {
       titulo: tituloVariante || r.sku,
       categoryId: mercadoLivre.categoryId,
       preco: calcularPrecoAncora(custoTotal, MULTIPLICADOR_PRECO_ANCORA_ML),
-      quantidadeDisponivel: Math.floor(Number(r.estoque_atual ?? 0)),
+      quantidadeDisponivel: Math.floor(aplicarEstoqueSegurancaMl(Number(r.estoque_atual ?? 0))),
       skuVendedor: r.sku,
       fotosUrl: fotosVariante,
       descricao: descricaoVariante,

@@ -17,9 +17,11 @@ const MIN_TENTATIVAS_PARA_ALERTA_POR_IDADE = 3;
  * (MAX_TENTATIVAS_ANTES_ALERTA=20). Histórico real (pedido do seller Vinz Collection,
  * 2026-10-15): com teto de 50 o cron esgotava o orçamento em ~12h30 (50 × 15 min) e parava
  * de checar pra sempre — mas o ML só liberou a etiqueta 3 dias depois, e ninguém mais
- * verificava. 500 ≈ 5 dias de cobertura no mesmo ritmo de 15 em 15 min antes de desistir de
- * verdade (fila não pode ficar travada indefinidamente num pedido que o ML nunca libera). */
-const MAX_TENTATIVAS_AUTO_RETRY = 500;
+ * verificava. Achado 2026-11-26 (Sr Stark): o "buffer" do ML pode levar até 20 dias pra
+ * liberar de verdade — 500 (≈5 dias) não era teto suficiente, tinha pedido real ainda sem
+ * etiqueta desistindo de propósito nesse meio tempo. 1920 ≈ 20 dias de cobertura no mesmo
+ * ritmo de 15 em 15 min (20 × 24 × 60 / 15) antes de desistir de verdade. */
+const MAX_TENTATIVAS_AUTO_RETRY = 1920;
 /** A partir do primeiro alerta, continua lembrando nesse intervalo enquanto o pedido
  * seguir sem etiqueta. */
 const HORAS_ENTRE_LEMBRETES = 6;

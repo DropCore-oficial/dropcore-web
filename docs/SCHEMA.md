@@ -3540,6 +3540,40 @@ Corrigido: mesmo princípio da devolução, aplicado agora.
 **Confiança alta** — a causa (gate de add-on que nenhum seller tem) é fato conferido direto
 no banco (`gestores_ia_addon_ativo = false` em todo seller ativo hoje), não inferência.
 
+## Publicação no ML não respeitava a margem de segurança de estoque (achado 2026-11-26, confiança alta)
+
+Seller Lannabella notou: produto com só 5 unidades publicava normal, mostrando "5
+disponíveis" pro comprador. `publicar-anuncio/route.ts` usava `estoque_atual` cru tanto pra
+decidir se tinha o que publicar quanto pra mandar `quantidadeDisponivel` — nunca usava
+`aplicarEstoqueSegurancaMl` (`skuGrupoEstoqueCalculo.ts`, `ESTOQUE_SEGURANCA_ML_LIMITE = 5`:
+estoque real ≤5 vira 0), que a sincronização de estoque pós-publicação já aplicava desde
+antes. Resultado: publicava com 5, e a sincronização seguinte já zerava sozinha — além do
+risco real de vender a última unidade sem a margem de segurança valer enquanto o anúncio
+ficava no ar com "5 disponíveis".
+
+Corrigido: `publicar-anuncio/route.ts` agora usa `aplicarEstoqueSegurancaMl` nos dois lugares
+(filtro de candidatas a publicar E `quantidadeDisponivel` mandado pro ML) — mesma função que
+a sincronização já usa, nunca mais duas regras divergentes pro mesmo número. Produto com ≤5
+unidades não publica mais (mensagem de erro atualizada pra deixar claro o motivo).
+
+## Teto de retry da etiqueta ML era curto demais + logs sem limpeza nenhuma (achado 2026-11-26)
+
+Sr Stark pediu status de pedidos/estoque — achado real: 21 pedidos presos sem etiqueta (1-7
+dias, até 500 tentativas), 5 deles já tinham batido o teto antigo (`MAX_TENTATIVAS_AUTO_RETRY
+= 500`, ≈5 dias a cada 15min) e parado de tentar/alertar de vez — "buffer" do ML pode levar
+até 20 dias pra liberar de verdade (confirmado pelo Sr Stark), não só 5. Corrigido: teto subiu
+pra 1920 (≈20 dias no mesmo ritmo de 15 em 15 min, `lib/etiquetaMlRetry.ts`). Os 5 pedidos já
+no teto antigo retomam sozinhos (código só verifica `tentativas &lt; teto`, nunca marca nada
+irreversível) — nenhuma ação manual neles.
+
+Junto: `ml_sync_log` (517 mil linhas / 186 MB em só 7 dias — tela admin só lê as últimas 50,
+`fn_ml_sync_log_listar_admin`) e `ml_sync_falhas` resolvido nunca tinham limpeza nenhuma,
+cresciam pra sempre. `fn_limpar_logs_ml_antigos` + cron diário (05h UTC, ver
+`scripts/add-limpeza-logs-ml-antigos-cron.sql`): `ml_sync_log` retenção 7 dias (só log puro),
+`ml_sync_falhas` resolvido retenção 30 dias (útil pra auditoria recente tipo a de hoje) —
+nunca apaga `pendente`/`esgotado`. Primeira rodada manual já limpou 5.822 linhas antigas do
+log.
+
 ## Pendências conhecidas
 
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").
