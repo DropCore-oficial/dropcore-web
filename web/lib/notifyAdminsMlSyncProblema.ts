@@ -11,6 +11,17 @@ const TIPO_DIVERGENCIA = "ml_sync_divergencia_admin" as const;
 const TIPO_FALHA_RECORRENTE = "ml_sync_falha_recorrente_admin" as const;
 const TIPO_FALHA_RECORRENTE_SELLER = "ml_sync_falha_recorrente_seller" as const;
 
+/** Achado real 2026-11-26: as duas mensagens abaixo sempre mandavam "reconecte o Mercado
+ * Livre" e falavam de "conexão com problema", mesmo quando o erro era só o próprio ML
+ * limitando a taxa de chamadas (rate limit, comum em pico de venda com vários sellers
+ * revendendo o mesmo fornecedor) — reconectar não ajuda nesse caso e só assusta o seller à
+ * toa (chegou a gerar mensagem preocupada de seller pro Sr Stark). Rate limit se resolve
+ * sozinho (retry com espera progressiva já existe); só pede reconexão quando o erro for
+ * outra coisa (token expirado, não autorizado, etc). */
+function ehErroRateLimit(erro: string | null): boolean {
+  return Boolean(erro && /too_many_requests|rate.?limit/i.test(erro));
+}
+
 async function destinatariosAdmin(orgId: string): Promise<string[]> {
   const { data } = await supabaseAdmin
     .from("org_members")
@@ -86,8 +97,11 @@ export async function notifyAdminsMlSyncFalhaRecorrente(params: {
   const quem = params.fornecedor_nome
     ? `${params.seller_nome ?? params.seller_id} / fornecedor ${params.fornecedor_nome}`
     : (params.seller_nome ?? params.seller_id);
-  const titulo = "Falha recorrente de sync com o Mercado Livre";
-  const mensagem = `${quem}: ${params.qtd_pendente} falha(s) ainda tentando e ${params.qtd_esgotado} que desistiram de tentar. Último erro: "${params.ultimo_erro ?? "sem detalhe"}". Provavelmente precisa reconectar o Mercado Livre dessa conta.`;
+  const rateLimit = ehErroRateLimit(params.ultimo_erro);
+  const titulo = rateLimit ? "Mercado Livre limitando chamadas (rate limit)" : "Falha recorrente de sync com o Mercado Livre";
+  const mensagem = rateLimit
+    ? `${quem}: ${params.qtd_pendente} falha(s) ainda tentando e ${params.qtd_esgotado} que desistiram de tentar, todas por limite de taxa do próprio Mercado Livre ("${params.ultimo_erro}") — comum em pico de venda, não é problema de conexão. O retry automático (com espera progressiva) já está tentando de novo sozinho; só vale investigar se continuar assim por muitas horas.`
+    : `${quem}: ${params.qtd_pendente} falha(s) ainda tentando e ${params.qtd_esgotado} que desistiram de tentar. Último erro: "${params.ultimo_erro ?? "sem detalhe"}". Provavelmente precisa reconectar o Mercado Livre dessa conta.`;
 
   await supabaseAdmin.from("notifications").insert(
     destinatarios.map((userId) => ({
@@ -123,8 +137,13 @@ export async function notifySellerMlSyncFalhaRecorrente(params: {
   qtd_esgotado: number;
   ultimo_erro: string | null;
 }): Promise<void> {
-  const titulo = "Sua conexão com o Mercado Livre está com problema";
-  const mensagem = `O estoque dos seus anúncios não está sendo atualizado no Mercado Livre — ${params.qtd_pendente} tentativa(s) ainda em andamento e ${params.qtd_esgotado} que já desistiram de tentar. Último erro: "${params.ultimo_erro ?? "sem detalhe"}". Isso pode fazer você vender produto que não tem mais estoque. Reconecte agora em Integrações.`;
+  const rateLimit = ehErroRateLimit(params.ultimo_erro);
+  const titulo = rateLimit
+    ? "Atualização de estoque com atraso temporário no Mercado Livre"
+    : "Sua conexão com o Mercado Livre está com problema";
+  const mensagem = rateLimit
+    ? `${params.qtd_pendente} tentativa(s) ainda em andamento e ${params.qtd_esgotado} que já desistiram de tentar — o motivo é o próprio Mercado Livre limitando a quantidade de chamadas por um tempo (comum em pico de venda), não é problema de conexão nem precisa reconectar nada. Nosso sistema já está tentando de novo sozinho.`
+    : `O estoque dos seus anúncios não está sendo atualizado no Mercado Livre — ${params.qtd_pendente} tentativa(s) ainda em andamento e ${params.qtd_esgotado} que já desistiram de tentar. Último erro: "${params.ultimo_erro ?? "sem detalhe"}". Isso pode fazer você vender produto que não tem mais estoque. Reconecte agora em Integrações.`;
 
   await supabaseAdmin.from("notifications").insert({
     user_id: params.seller_user_id,
@@ -134,7 +153,7 @@ export async function notifySellerMlSyncFalhaRecorrente(params: {
     metadata: { seller_id: params.seller_id, qtd_pendente: params.qtd_pendente, qtd_esgotado: params.qtd_esgotado },
   });
 
-  await notifyUserEmail({ userId: params.seller_user_id, subject: `🚨 ${titulo}`, titulo, mensagem });
+  await notifyUserEmail({ userId: params.seller_user_id, subject: `${rateLimit ? "⏳" : "🚨"} ${titulo}`, titulo, mensagem });
 }
 
 export {

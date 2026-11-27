@@ -3574,6 +3574,29 @@ cresciam pra sempre. `fn_limpar_logs_ml_antigos` + cron diário (05h UTC, ver
 nunca apaga `pendente`/`esgotado`. Primeira rodada manual já limpou 5.822 linhas antigas do
 log.
 
+## Rajada de "rate limit" do ML assustando seller + checagem extra piorando a rajada (achado 2026-11-26)
+
+Pico de venda (vários sellers revendendo o mesmo fornecedor, modelo CD) gerou rajada de
+`too_many_requests` em `estoque_push` (618-2104/hora em várias horas, Coimbra/Felipão/
+Vinz/Ravelle simultâneos) — throttling normal do próprio ML sob volume alto, autocurado pelo
+backoff já existente, sem perda de dado real. Dois problemas encontrados:
+
+1. A checagem de "anúncio fechado" (`mlItemEstaFechado`, achado do mesmo dia — ver seção
+   acima sobre `ml_sync_falhas`) disparava em TODA falha de push, inclusive rate limit —
+   gastando uma chamada extra ao ML bem na hora em que ele já estava limitando, piorando a
+   própria rajada. Corrigido em `sellerMercadoLivreSyncEstoque.ts`: pula essa checagem quando
+   o erro já é `too_many_requests`/rate limit (motivo já é conhecido, não é item fechado).
+
+2. `notifyAdminsMlSyncProblema.ts` (avisos de falha recorrente, pro admin e pro seller) sempre
+   dizia "sua conexão com o Mercado Livre está com problema" / "reconecte agora em
+   Integrações" / "provavelmente precisa reconectar", **mesmo quando o motivo era só rate
+   limit** — reconectar não ajuda nesse caso (nem é o problema) e só assusta o seller à toa;
+   chegou a gerar mensagem preocupada de seller direto pro Sr Stark. Corrigido: nova função
+   `ehErroRateLimit(erro)` (regex `too_many_requests|rate.?limit`) separa os dois casos —
+   rate limit vira título/mensagem calma ("atualização com atraso temporário... comum em pico
+   de venda... não precisa reconectar nada... já tentando de novo sozinho"), motivo real
+   (token expirado, não autorizado etc.) mantém o aviso urgente de reconectar.
+
 ## Pendências conhecidas
 
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").
