@@ -1071,7 +1071,9 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
                                     >
                                       Salvar data
                                     </button>
-                                    <span className="text-[11px] text-[var(--muted)]">(vazio = sem prazo)</span>
+                                    <span className="text-[11px] text-[var(--muted)]">
+                                      Prazo salvo: {v.cortesia_ate ? formatDate(v.cortesia_ate) : "sem prazo"}
+                                    </span>
                                   </>
                                 )}
                               </div>
