@@ -143,7 +143,12 @@ export async function syncMercadoLivreEstoqueSkusSeller(opts: {
       // anúncio está `status: "closed"` só depois de já ter falhado (não em toda
       // sincronização) — se estiver, remove o vínculo e desiste de vez desse item, em vez de
       // registrar mais uma falha que nunca vai se resolver.
-      itemFechado = await mlItemEstaFechado(itemId, ctx);
+      // Achado real 2026-11-26 (mesmo dia, rajada de "too_many_requests" em vários sellers):
+      // pular essa checagem extra quando o erro já é rate limit — gastar MAIS uma chamada
+      // pro ML bem na hora que ele já está nos limitando só piora a rajada, e o motivo da
+      // falha aqui já é conhecido (não é item fechado, é limite de taxa).
+      const ehRateLimit = /too_many_requests|rate.?limit/i.test(r.erro);
+      itemFechado = ehRateLimit ? false : await mlItemEstaFechado(itemId, ctx);
       if (itemFechado) {
         await supabaseAdmin
           .from("seller_mercadolivre_sku_map")
