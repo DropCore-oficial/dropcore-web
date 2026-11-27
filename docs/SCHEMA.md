@@ -3615,6 +3615,20 @@ omitido junto (o ML deriva o título da família nesse caso). Mantido o retry se
 pro caso Ravelle (2026-11-24), onde o ML às vezes recusa `family_name` mesmo com guia de
 medidas — nesse fallback `titulo` volta normal.
 
+**Atualização no mesmo dia — causa real é a CONTA, não marca/código.** Testei a correção ao
+vivo republicando a Lannabella: continuou sem agrupar, mesmo erro de sempre
+("The field family name is invalid"). Suspeita inicial foi a marca "Legacy Uomo" colidir com
+marca de outro vendedor no catálogo do ML — descartada: testei com marca genérica
+("Genérica") e até com guia de medidas 100% nova (chart nunca usado) na conta da Lannabella, e
+continuou falhando igual. O MESMO teste exato (marca fictícia + chart novo) rodado na conta da
+Noblesse funcionou perfeito, formou família de primeira. Isolando a única variável que mudou
+(a conta), confirma: **é a conta da Lannabella no Mercado Livre que está bloqueada pra criar
+agrupamento de família/catálogo novo** — provavelmente por reputação/histórico baixo (conta
+nova, 0 vendas, poucos seguidores, vs. Noblesse já estabelecida) — não é algo que o código
+resolve. A correção (`family_name` na 1ª tentativa) está certa e deve funcionar sozinha pra
+contas com reputação suficiente, ou pra essa mesma conta assim que o Mercado Livre liberar
+esse recurso pra ela (reputação/verificação crescem com o tempo/vendas).
+
 ## Pendências conhecidas
 
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").
