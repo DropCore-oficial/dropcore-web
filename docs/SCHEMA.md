@@ -3597,6 +3597,24 @@ backoff já existente, sem perda de dado real. Dois problemas encontrados:
    de venda... não precisa reconectar nada... já tentando de novo sozinho"), motivo real
    (token expirado, não autorizado etc.) mantém o aviso urgente de reconectar.
 
+## Publicação ML não formava família quando marca+modelo era nova (achado 2026-11-27)
+
+Lannabella publicou "Camisa Manga Curta Gola Padre Dunas" (4 variantes de tamanho) e cada uma
+virou anúncio solto pro comprador, sem seletor de Cor/Tamanho — diferente do que acontecia com
+outros sellers (ex. Noblesse/Djulios), onde o Mercado Livre agrupa os anúncios automaticamente
+numa única página de família (`/up/...`). Confirmado ao vivo (Gestão de anúncios + página
+pública dos dois sellers): a diferença não é código, é que `publicar-anuncio/route.ts` nunca
+mandava `family_name` na 1ª tentativa pra categoria com guia de medidas (`exigeGuiaMedidas`) —
+só mandava se o ML reclamasse depois. Isso deixava o agrupamento 100% dependente do ML
+reconhecer marca+modelo sozinho (só funciona pra combinação já publicada antes — Djulios tinha
+histórico, Lannabella usou marca nova "Legacy Uomo" pela 1ª vez, então nunca formou família).
+
+Corrigido: agora manda `family_name` desde a 1ª tentativa sempre que a categoria exige guia de
+medidas, no combo já comprovado ao vivo que funciona (achado 2026-11-25, Noblesse): `titulo`
+omitido junto (o ML deriva o título da família nesse caso). Mantido o retry sem `family_name`
+pro caso Ravelle (2026-11-24), onde o ML às vezes recusa `family_name` mesmo com guia de
+medidas — nesse fallback `titulo` volta normal.
+
 ## Pendências conhecidas
 
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").

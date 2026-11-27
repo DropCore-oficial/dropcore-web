@@ -527,29 +527,29 @@ export async function POST(req: Request) {
       descricao: descricaoVariante,
       atributos: [...(mercadoLivre.atributos ?? []), ...atributosProdutoExtras, ...atributosEmbalagem, ...atributosVariante],
     };
-    // Achado real 2026-11-24 (Ravelle): com guia de medidas (SIZE_GRID_ID/SIZE_GRID_ROW_ID),
-    // `family_name` às vezes é recusado como inválido — "The field family name is invalid".
-    // Achado real 2026-11-25 (Noblesse, mesma categoria MLB107292, guia de medidas igual):
-    // omitir `family_name` nesse caso às vezes é recusado como FALTANDO — "The body does not
-    // contains some or none of the following properties [family_name]". A exigência do ML não
-    // depende só da categoria/guia (os dois casos são idênticos nisso) — por isso tenta com o
-    // valor "mais provável" pra esse caso primeiro e, se o ML reclamar especificamente de
-    // `family_name` (faltando OU inválido), tenta de novo com o valor oposto antes de desistir.
-    const familyNamePreferido = exigeGuiaMedidas ? undefined : titulo;
-    let resultado = await mlCriarAnuncio({ ...baseAnuncio, familyName: familyNamePreferido }, ctx);
+    // Achado real 2026-11-27 (Lannabella, marca/modelo nunca publicados antes no ML): até aqui,
+    // categoria com guia de medidas nunca mandava `family_name` na 1ª tentativa (só no retry, se
+    // o ML reclamasse) — isso deixava o agrupamento em família 100% dependente do ML reconhecer
+    // marca+modelo sozinho (só funciona pra combinação já publicada antes, tipo Djulios/
+    // Noblesse). Marca+modelo nova nunca formava família: publicava certo, mas 4 anúncios soltos
+    // pro comprador, sem seletor de cor/tamanho. Agora manda `family_name` desde a 1ª tentativa
+    // sempre, no combo já comprovado ao vivo que funciona com guia de medidas (achado real
+    // 2026-11-25, Noblesse 2ª tentativa, ver abaixo): `titulo` omitido junto — força o
+    // agrupamento de propósito, não depende só de sorte do catálogo do ML.
+    const familyNamePreferido = titulo;
+    const omitirTituloPreferido = exigeGuiaMedidas;
+    let resultado = await mlCriarAnuncio(
+      { ...baseAnuncio, titulo: omitirTituloPreferido ? undefined : baseAnuncio.titulo, familyName: familyNamePreferido },
+      ctx
+    );
 
     if (!resultado.ok && /family[_ ]?name/i.test(resultado.erro)) {
-      const familyNameAlternativo = familyNamePreferido ? undefined : titulo;
-      // Achado real 2026-11-25 (Noblesse, 2ª tentativa): `family_name` + guia de medidas
-      // (SIZE_GRID_ID/ROW_ID) juntos — combinação nunca mandada antes desse fallback existir —
-      // faz o ML recusar com "The fields [title] are invalid for requested call". Omite
-      // `titulo` só nesse caso específico (`exigeGuiaMedidas` true E o retry está ativando
-      // `family_name`); fora dele `titulo` continua sempre obrigatório (achado 2026-11-24).
-      const omitirTitulo = exigeGuiaMedidas && Boolean(familyNameAlternativo);
-      resultado = await mlCriarAnuncio(
-        { ...baseAnuncio, titulo: omitirTitulo ? undefined : baseAnuncio.titulo, familyName: familyNameAlternativo },
-        ctx
-      );
+      // Achado real 2026-11-24 (Ravelle): com guia de medidas, `family_name` às vezes é
+      // recusado como inválido mesmo — "The field family name is invalid". Nesse caso desiste
+      // do agrupamento explícito: publica sem `family_name` (fica só no auto-match do próprio
+      // ML, igual acontecia antes desta mudança) — `titulo` sempre volta junto nesse fallback,
+      // já que sem `family_name` não existe mais o conflito achado em 2026-11-25.
+      resultado = await mlCriarAnuncio({ ...baseAnuncio, familyName: undefined }, ctx);
     }
 
     if (!resultado.ok) {
