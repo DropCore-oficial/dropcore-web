@@ -3221,6 +3221,46 @@ Segattovestuário foi excluída da base no mesmo dia (conta de teste, pedido do 
 ver seção de exclusão de seller abaixo). Galileus segue precisando reconectar manualmente
 pra esses 36 anúncios corrigirem.
 
+## `skus.upseller_baixa_pendente` — fecha gap de estoque de fornecedor com ERP externo sem API de escrita (2026-11-28)
+
+`web/scripts/add-fornecedor-upseller-baixa-pendente.sql`. Caso real: fornecedor DJULIOS vende
+no próprio marketplace controlando estoque pelo UpSeller (ERP de terceiro que sincroniza pra
+várias contas/canais dele). Toda venda feita por um seller do DropCore baixa
+`skus.estoque_atual` normalmente, mas esse número nunca chegava até o UpSeller — o fornecedor
+dependia de repassar manualmente, e as vendas que ele esquecia de repassar deixavam o UpSeller
+com estoque inflado, causando quebra de estoque (oversell) nos canais dele.
+
+**Investigado e descartado**: conectar o UpSeller via API, como já é feito com
+`fornecedor_mercadolivre_integrations`. A API aberta da UpSeller (confirmado direto na doc
+oficial, 26/11/2026) é **só leitura de estoque** — "Restrições: Somente leitura, não é possível
+modificar estoque, entrada de mercadorias ou transferência". Escrita de estoque só existiria no
+plano Profissional (R$583/mês, só anual) via formulário de liberação — fornecedor recusou pagar
+o upgrade.
+
+**Solução sem custo**: a UpSeller aceita planilha de ajuste de estoque fora da API, em qualquer
+plano — `Estoque > Entrada/Saída > Saída Manual > Criar Saída > Importar SKU`. O modelo baixado
+direto da conta do fornecedor (confirmado ao vivo, 28/11/2026) tem só 2 colunas obrigatórias,
+**SKU** e **Quantidade** (limite 1-999999), e funciona como DELTA (dá baixa pela quantidade
+informada, não substitui por valor absoluto) — não precisa saber o saldo atual no UpSeller pra
+calcular nada.
+
+Coluna nova `skus.upseller_baixa_pendente` (integer, default 0) conta quantas unidades foram
+vendidas por sellers desde a última vez que o fornecedor confirmou ter repassado pro UpSeller.
+Soma dentro de `rpc_debitar_estoque_sku` (mesma transação do débito real de estoque — só
+dispara em venda de verdade, nunca em edição/import manual do fornecedor, que usa outras RPCs)
+e desconta (com `GREATEST(0, ...)`) dentro de `rpc_reverter_estoque_sku` no cancelamento.
+Índice parcial `idx_skus_fornecedor_upseller_baixa_pendente` em
+`(org_id, fornecedor_id) WHERE upseller_baixa_pendente > 0` cobre o filtro da RPC de listagem
+(confirmado com `EXPLAIN ANALYZE` — Bitmap Index Scan, não Seq Scan).
+
+2 RPCs novas (regra 9 — `SECURITY DEFINER`, só `service_role`):
+`fn_fornecedor_upseller_baixas_pendentes_lista` (lê SKU + quantidade pendente, alimenta a tela
+e o arquivo de export) e `fn_fornecedor_upseller_baixas_pendentes_confirmar` (recebe os itens
+que acabaram de ser exportados e desconta exatamente essa quantidade do contador — não zera
+tudo, pra não perder venda que entrou na janela entre exportar e confirmar).
+
+Não existe tabela de integração nem credencial pra guardar — sem API, não tem o que conectar.
+
 ## `deleteSellerCascade` — tabelas novas sem FK coberta (bug achado e corrigido 2026-11-24)
 
 Exclusão real da seller Segattovestuário Ltda (conta de teste, 1135 pedidos + 704 lançamentos
@@ -3615,19 +3655,79 @@ omitido junto (o ML deriva o título da família nesse caso). Mantido o retry se
 pro caso Ravelle (2026-11-24), onde o ML às vezes recusa `family_name` mesmo com guia de
 medidas — nesse fallback `titulo` volta normal.
 
-**Atualização no mesmo dia — causa real é a CONTA, não marca/código.** Testei a correção ao
-vivo republicando a Lannabella: continuou sem agrupar, mesmo erro de sempre
-("The field family name is invalid"). Suspeita inicial foi a marca "Legacy Uomo" colidir com
-marca de outro vendedor no catálogo do ML — descartada: testei com marca genérica
-("Genérica") e até com guia de medidas 100% nova (chart nunca usado) na conta da Lannabella, e
-continuou falhando igual. O MESMO teste exato (marca fictícia + chart novo) rodado na conta da
-Noblesse funcionou perfeito, formou família de primeira. Isolando a única variável que mudou
-(a conta), confirma: **é a conta da Lannabella no Mercado Livre que está bloqueada pra criar
-agrupamento de família/catálogo novo** — provavelmente por reputação/histórico baixo (conta
-nova, 0 vendas, poucos seguidores, vs. Noblesse já estabelecida) — não é algo que o código
-resolve. A correção (`family_name` na 1ª tentativa) está certa e deve funcionar sozinha pra
-contas com reputação suficiente, ou pra essa mesma conta assim que o Mercado Livre liberar
-esse recurso pra ela (reputação/verificação crescem com o tempo/vendas).
+**Atualização no mesmo dia — causa real confirmada: falta a tag `user_product_seller` na
+conta.** Testei a correção ao vivo republicando a Lannabella: continuou sem agrupar, mesmo
+erro de sempre ("The field family name is invalid"). Hipótese da marca "Legacy Uomo" colidir
+com marca de outro vendedor — descartada (testei com marca genérica e guia de medidas 100%
+nova, continuou falhando). Hipótese de reputação/conta nova — também descartada: republiquei
+o MESMO produto (mesma marca "Legacy Uomo") numa 2ª conta nova, Smooth Modas, e funcionou
+perfeito — os 4 itens saíram com o mesmo `family_id` (confirmado via `GET /items/{id}` direto
+na API do ML). Comparando o perfil bruto (`GET /users/{id}`) das duas contas, achei a
+diferença real: **Smooth tem a tag `"user_product_seller"` no array `tags` do perfil; a
+Lannabella não tem — tem `"eshop"` no lugar.** Essa tag é a permissão interna do Mercado Livre
+pra participar do sistema de família/User Product via API; sem ela, a criação de família é
+sempre recusada, não importa marca/categoria/guia de medidas. As duas contas vieram de fluxos
+de cadastro diferentes no Mercado Livre (Smooth: `registration-social-marketplace`, direto no
+ML; Lannabella: `mercadopago-company`/`mp-v3`, via Mercado Pago) — provável motivo dela nunca
+ter ganhado essa tag automaticamente — mas **idade de conta foi descartada como explicação**:
+comparei o perfil bruto de 5 contas (Noblesse, Ravelle, Felipão, Lannabella, Smooth) — Ravelle
+e Felipão são de fevereiro/2025 (bem mais antigas que a Lannabella, novembro/2025) e têm
+`user_product_seller` normal; Lannabella é a ÚNICA das 5 sem a tag, sem nenhum padrão visível
+(telefone, CNPJ, status da conta — tudo idêntico entre as 5). Parece falha pontual/isolada do
+Mercado Livre só nessa conta específica. **Isso é 100% do lado do Mercado Livre, fora do
+alcance do código** — a correção (`family_name` na 1ª tentativa) está certa e funciona sozinha
+pra toda conta que já tiver `user_product_seller`; pra Lannabella só resolve se o próprio
+Mercado Livre liberar essa tag pra conta dela (contato direto com o suporte deles, fora do
+nosso controle).
+
+## Push de estoque pro ML do PRÓPRIO FORNECEDOR ficou 100% quebrado sem alerta nenhum (incidente 2026-11-28, fornecedor DJULIOS)
+
+Investigando divergência de estoque entre UpSeller e DropCore do fornecedor DJULIOS (ver seção
+`skus.upseller_baixa_pendente` acima), a hipótese inicial foi "UpSeller ainda escrevendo no ML
+dele por fora". Testando de verdade (`PUT /items/{id}` direto na API do ML, fora do app),
+achamos a causa real: **o push `pushEstoqueToFornecedorMercadoLivre` (DropCore → anúncio
+próprio do fornecedor) estava retornando erro em 100% das tentativas** (467 de 467), sempre o
+mesmo erro:
+
+```json
+{ "status": 403, "code": "PA_UNAUTHORIZED_RESULT_FROM_POLICIES", "blocked_by": "PolicyAgent",
+  "message": "At least one policy returned UNAUTHORIZED." }
+```
+
+GET (leitura) sempre funcionou normal — só PUT (escrita) falhava, em qualquer item, mesmo token
+válido e conta ativa (`sell.allow: true` no `/users/me`). Isso mascarava o problema: o cron de
+5 em 5 min (pull) continuava rodando "ok", porque só lê; a escrita de volta pro próprio anúncio
+é que estava morta, silenciosamente, e **nunca tinha nenhum alerta** (só `console.error`, que
+ninguém vê) — diferente do push pro ML dos *sellers*, que já tem fila de retry
+(`ml_sync_falhas`) e alerta de admin (`mlSyncAlertaAdmin.ts`).
+
+**Causa raiz, achada em 2 camadas** (as duas precisaram ser corrigidas):
+1. O app "DropCore Fornecedor" (Mercado Livre Developers, `client_id` terminando em `...8320`)
+   tinha a Permissão Funcional **"Publicação e sincronização" configurada só como "Leitura"**,
+   não "Leitura e escrita" — isso bloqueia qualquer `PUT /items` pro PolicyAgent do ML, mesmo
+   com token/conta válidos. Corrigido em Permissões do app → "Publicação e sincronização" →
+   "Leitura e escrita".
+2. Mesmo depois de corrigir o app, o **token que o DJULIOS já tinha autorizado antes continuou
+   com o escopo antigo** (mudar a permissão do app não migra token já emitido) — a autorização
+   dele aparecia como **"INATIVO"** em Desenvolvedores → App → Administrar permissões. Só
+   resolveu de verdade depois que ele clicou em "Reconectar" em
+   `/fornecedor/integracoes-marketplace` e reautorizou — gera token novo já com escrita.
+
+Depois das 2 correções: push real testado, `itens_atualizados: 381, falhas: 21` (as 21 falhas
+restantes são `item.available_quantity.not_modifiable`, erro de negócio normal do ML por item,
+não o bloqueio de conta). Comparação ao vivo ML × DropCore foi de ~29 SKUs divergentes pra 2.
+
+**Correção estrutural pra não repetir em silêncio** (`web/scripts/add-fornecedor-mercadolivre-push-alerta.sql`):
+3 colunas novas em `fornecedor_mercadolivre_integrations` (`ml_push_falhas_consecutivas`,
+`ml_push_ultimo_erro`, `ml_push_ultimo_alerta_em`) + RPC
+`fn_fornecedor_mercadolivre_push_falha_registrar` (zera o contador numa rodada com pelo menos
+1 sucesso; só soma quando a rodada inteira falha — `itens_atualizados = 0 e falhas > 0` — esse
+é o sinal de bloqueio sistêmico de conta/app, diferente de falha pontual de 1 item que convive
+com sucesso nos outros itens da mesma rodada). A partir de 3 falhas sistêmicas seguidas,
+`web/lib/notifyAdminsFornecedorMlPushFalha.ts` avisa os admins da org (sino + e-mail), com dedup
+de 2h (`fn_fornecedor_mercadolivre_push_alerta_marcar`) pra não virar spam enquanto o problema
+persiste. Chamado no fim de `pushEstoqueToFornecedorMercadoLivre`
+(`web/lib/fornecedorMercadoLivreSyncEstoquePush.ts`), best-effort (nunca derruba o push em si).
 
 ## Pendências conhecidas
 

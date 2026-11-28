@@ -2,6 +2,7 @@
 
 import { FornecedorNav } from "../FornecedorNav";
 import { FornecedorMercadoLivreIntegrationPanel } from "@/components/fornecedor/FornecedorMercadoLivreIntegrationPanel";
+import { FornecedorUpsellerExportPanel } from "@/components/fornecedor/FornecedorUpsellerExportPanel";
 
 // Mesmo padrão de web/app/seller/integracoes-marketplace/page.tsx: grid de 3 colunas
 // iguais, só o Mercado Livre fica ativo, Shopee/TikTok Shop aparecem como "Em breve".
@@ -58,6 +59,17 @@ export default function FornecedorIntegracoesMarketplacePage() {
               </div>
             </div>
           ))}
+        </div>
+
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--foreground)]">Estoque de ERP externo</h2>
+          <p className="mt-0.5 max-w-xl text-xs text-[var(--muted)]">
+            Pra fornecedor que controla o próprio estoque fora do DropCore e não tem como receber baixa automática
+            por API.
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-5 sm:grid-cols-3">
+            <FornecedorUpsellerExportPanel />
+          </div>
         </div>
       </div>
     </div>

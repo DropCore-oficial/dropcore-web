@@ -15,6 +15,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { mlAtualizarEstoque, type MercadoLivreEstoqueAtualizacao } from "@/lib/mercadoLivreApiClient";
 import { getValidMercadoLivreAccessTokenFornecedor } from "@/lib/mercadoLivreApiClientFornecedor";
 import { estoqueDisponivelParaVenda, aplicarEstoqueSegurancaMl } from "@/lib/skuGrupoEstoqueCalculo";
+import { notifyAdminsFornecedorMlPushFalha } from "@/lib/notifyAdminsFornecedorMlPushFalha";
 
 const API_PAUSE_MS = 220;
 
@@ -96,6 +97,7 @@ export async function pushEstoqueToFornecedorMercadoLivre(opts: {
 
   const result: PushFornecedorMercadoLivreResult = { conectado: true, itens_atualizados: 0, falhas: 0 };
   const itens = [...porItem.entries()];
+  let ultimoErro: string | null = null;
   // Sequencial com pausa entre chamadas (não dispara tudo de uma vez pro ML) — se o mesmo
   // SKU estiver em muitos anúncios, erro em 1 não trava os demais.
   for (let i = 0; i < itens.length; i++) {
@@ -106,14 +108,84 @@ export async function pushEstoqueToFornecedorMercadoLivre(opts: {
         result.itens_atualizados += 1;
       } else {
         result.falhas += 1;
+        ultimoErro = r.erro;
         console.error("[pushEstoqueToFornecedorMercadoLivre]", opts.fornecedorId, itemId, r.erro);
       }
     } catch (e: unknown) {
       result.falhas += 1;
+      ultimoErro = e instanceof Error ? e.message : String(e);
       console.error("[pushEstoqueToFornecedorMercadoLivre]", opts.fornecedorId, itemId, e);
     }
     if (i + 1 < itens.length) await sleep(API_PAUSE_MS);
   }
 
+  if (itens.length > 0) {
+    await registrarResultadoERalertarSeNecessario({
+      orgId: opts.orgId,
+      fornecedorId: opts.fornecedorId,
+      falhouTudo: result.itens_atualizados === 0 && result.falhas > 0,
+      ultimoErro,
+    });
+  }
+
   return result;
+}
+
+const LIMITE_FALHAS_CONSECUTIVAS_ALERTA = 3;
+const JANELA_DEDUP_ALERTA_HORAS = 2;
+
+/** Rodada inteira sem nenhum sucesso é o sinal de bloqueio sistêmico (conta/app do próprio
+ * fornecedor no ML) — diferente de falha pontual de 1 item (ex.: "not_modifiable"), que
+ * convive com sucesso nos outros itens da mesma rodada e não deve gerar alarme. Achado real
+ * 2026-11-28 (DJULIOS): esse push nunca tinha alerta nenhum, só console.error — ficou dias
+ * 100% quebrado (permissão do app virou só-Leitura) sem ninguém saber. */
+async function registrarResultadoERalertarSeNecessario(params: {
+  orgId: string;
+  fornecedorId: string;
+  falhouTudo: boolean;
+  ultimoErro: string | null;
+}): Promise<void> {
+  try {
+    const { data, error } = await supabaseAdmin.rpc("fn_fornecedor_mercadolivre_push_falha_registrar", {
+      p_fornecedor_id: params.fornecedorId,
+      p_org_id: params.orgId,
+      p_falhou: params.falhouTudo,
+      p_erro: params.ultimoErro,
+    });
+    if (error) {
+      console.error("[registrarResultadoERalertarSeNecessario] rpc:", params.fornecedorId, error.message);
+      return;
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    const falhasConsecutivas = Number((row as { falhas_consecutivas?: number } | undefined)?.falhas_consecutivas ?? 0);
+    const ultimoAlertaEm = (row as { ultimo_alerta_em?: string | null } | undefined)?.ultimo_alerta_em ?? null;
+
+    if (falhasConsecutivas < LIMITE_FALHAS_CONSECUTIVAS_ALERTA) return;
+
+    const dedupOk =
+      !ultimoAlertaEm ||
+      Date.now() - new Date(ultimoAlertaEm).getTime() > JANELA_DEDUP_ALERTA_HORAS * 60 * 60 * 1000;
+    if (!dedupOk) return;
+
+    const { data: fornecedorRow } = await supabaseAdmin
+      .from("fornecedores")
+      .select("nome")
+      .eq("id", params.fornecedorId)
+      .maybeSingle();
+
+    await notifyAdminsFornecedorMlPushFalha({
+      org_id: params.orgId,
+      fornecedor_id: params.fornecedorId,
+      fornecedor_nome: (fornecedorRow as { nome?: string } | null)?.nome ?? null,
+      falhas_consecutivas: falhasConsecutivas,
+      ultimo_erro: params.ultimoErro,
+    });
+
+    await supabaseAdmin.rpc("fn_fornecedor_mercadolivre_push_alerta_marcar", {
+      p_fornecedor_id: params.fornecedorId,
+      p_org_id: params.orgId,
+    });
+  } catch (e: unknown) {
+    console.error("[registrarResultadoERalertarSeNecessario]", params.fornecedorId, e);
+  }
 }
