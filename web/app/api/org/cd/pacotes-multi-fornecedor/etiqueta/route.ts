@@ -76,7 +76,7 @@ export async function POST(req: Request) {
 
     const { data: rows, error: qErr } = await supabaseAdmin
       .from("pedidos")
-      .select("id, seller_id, marketplace_numero, marketplace_pack_id, valor_fornecedor, criado_em, canal_venda, etiqueta_pdf_url, etiqueta_pdf_base64, fornecedor_id, fornecedores(opera_no_cd)")
+      .select("id, seller_id, marketplace_numero, marketplace_pack_id, valor_fornecedor, criado_em, canal_venda, etiqueta_pdf_url, etiqueta_pdf_base64, fornecedor_id")
       .eq("org_id", orgId)
       .in("id", ids);
 
@@ -91,11 +91,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Alguns pedidos não foram encontrados nessa org.", missing }, { status: 400 });
     }
     // Nunca confia só no body — confere de novo que TODOS os pedidos são mesmo de
-    // fornecedor do CD antes de tocar em qualquer etiqueta.
+    // fornecedor do CD antes de tocar em qualquer etiqueta. `pedidos.fornecedor_id` não tem
+    // FK de verdade pra `fornecedores` — não dá pra usar embed do PostgREST, busca à parte.
+    const fornecedorIds = [...new Set((rows ?? []).map((r) => r.fornecedor_id).filter(Boolean))] as string[];
+    const { data: fornecedoresRows, error: fErr } = fornecedorIds.length
+      ? await supabaseAdmin.from("fornecedores").select("id, opera_no_cd").in("id", fornecedorIds)
+      : { data: [] as Array<{ id: string; opera_no_cd: boolean }>, error: null };
+    if (fErr) {
+      console.error("[org/cd/pacotes-multi-fornecedor/etiqueta]", fErr.message);
+      return NextResponse.json({ error: "Erro ao buscar fornecedores." }, { status: 500 });
+    }
+    const operaNoCdPorFornecedor = new Map((fornecedoresRows ?? []).map((f) => [f.id as string, !!f.opera_no_cd]));
+
     const naoCd = ids.filter((id) => {
-      const fRaw = byId.get(id)!.fornecedores as unknown;
-      const f = Array.isArray(fRaw) ? fRaw[0] : fRaw;
-      return !(f as { opera_no_cd?: boolean } | null)?.opera_no_cd;
+      const fornecedorId = byId.get(id)!.fornecedor_id as string | null;
+      return !fornecedorId || !operaNoCdPorFornecedor.get(fornecedorId);
     });
     if (naoCd.length > 0) {
       return NextResponse.json({ error: "Algum pedido selecionado não é de fornecedor do CD.", ids: naoCd }, { status: 403 });

@@ -32,7 +32,7 @@ export async function POST(req: Request) {
 
     const { data: rows, error: qErr } = await supabaseAdmin
       .from("pedidos")
-      .select("id, status, ledger_id, org_id, etiqueta_pdf_url, etiqueta_pdf_base64, etiqueta_impressa_em, fornecedores(opera_no_cd)")
+      .select("id, status, ledger_id, org_id, etiqueta_pdf_url, etiqueta_pdf_base64, etiqueta_impressa_em, fornecedor_id")
       .eq("org_id", orgId)
       .in("id", ids);
     if (qErr) return NextResponse.json({ error: qErr.message }, { status: 500 });
@@ -42,10 +42,19 @@ export async function POST(req: Request) {
     if (missing.length > 0) {
       return NextResponse.json({ error: "Alguns pedidos não foram encontrados nessa org.", missing }, { status: 400 });
     }
+
+    // `pedidos.fornecedor_id` não tem FK de verdade pra `fornecedores` — não dá pra usar
+    // embed do PostgREST (`fornecedores(...)`), tem que buscar à parte e juntar em código.
+    const fornecedorIds = [...new Set((rows ?? []).map((r) => r.fornecedor_id).filter(Boolean))] as string[];
+    const { data: fornecedoresRows, error: fErr } = fornecedorIds.length
+      ? await supabaseAdmin.from("fornecedores").select("id, opera_no_cd").in("id", fornecedorIds)
+      : { data: [] as Array<{ id: string; opera_no_cd: boolean }>, error: null };
+    if (fErr) return NextResponse.json({ error: fErr.message }, { status: 500 });
+    const operaNoCdPorFornecedor = new Map((fornecedoresRows ?? []).map((f) => [f.id as string, !!f.opera_no_cd]));
+
     const naoCd = ids.filter((id) => {
-      const fRaw = byId.get(id)!.fornecedores as unknown;
-      const f = Array.isArray(fRaw) ? fRaw[0] : fRaw;
-      return !(f as { opera_no_cd?: boolean } | null)?.opera_no_cd;
+      const fornecedorId = byId.get(id)!.fornecedor_id as string | null;
+      return !fornecedorId || !operaNoCdPorFornecedor.get(fornecedorId);
     });
     if (naoCd.length > 0) {
       return NextResponse.json({ error: "Algum pedido selecionado não é de fornecedor do CD.", ids: naoCd }, { status: 403 });
