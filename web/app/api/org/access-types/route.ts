@@ -1,11 +1,15 @@
 /**
- * GET  /api/org/access-types?orgId=... — lista tipos de acesso da org + quantos membros usam
- * POST /api/org/access-types — cria ou atualiza (body com `id` = atualiza)
- * Fase 1 do sistema de permissões granulares (ver web/lib/orgPermissions.ts) — só
- * owner/admin mexe aqui. Ainda não liga nenhuma permissão de verdade nas rotas (Fase 2).
+ * GET  /api/org/access-types?orgId=... — lista tipos de acesso da org + quantos membros usam.
+ * Leitura liberada pra quem tem `equipe.ver` (não só owner/admin) — achado 2026-12-02: a tela
+ * de Membros já mostra o nome do tipo atribuído a cada colaborador pra quem tem `equipe.ver`,
+ * mas a lista de tipos vinha só pra owner/admin; o <select> controlado, sem a opção certa pra
+ * mostrar, caía pra "Nenhum (sem permissão extra)" mesmo quando o colaborador tinha um tipo
+ * com permissões de verdade — informação errada na tela, não falha de segurança.
+ * POST /api/org/access-types — cria ou atualiza (body com `id` = atualiza). Continua só
+ * owner/admin: definir o que cada tipo pode fazer é mais sensível do que só ler os nomes.
  */
 import { NextResponse } from "next/server";
-import { OrgAuthError, orgErrorHttpStatus, requireAdminForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, orgErrorHttpStatus, requireAdminForOrgId, requireOrgPermission } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { sanitizarPermissoes } from "@/lib/orgPermissions";
 
@@ -17,7 +21,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const orgId = (searchParams.get("orgId") || "").trim();
     if (!orgId) return NextResponse.json({ error: "orgId é obrigatório." }, { status: 400 });
-    await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "equipe.ver");
 
     const { data, error } = await supabaseAdmin.rpc("fn_org_access_type_listar", { p_org_id: orgId });
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
