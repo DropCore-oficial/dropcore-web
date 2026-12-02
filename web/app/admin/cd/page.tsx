@@ -874,7 +874,7 @@ function PedidosDespacho({
       )}
 
       {(subaba === "pra_enviar" || subaba === "retirada") && !loading && pacotes.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-3">
           <label className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--foreground)]">
             <input
               type="checkbox"
