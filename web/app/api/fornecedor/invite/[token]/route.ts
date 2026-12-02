@@ -25,14 +25,21 @@ function isEmailAlreadyRegisteredError(msg: string): boolean {
   );
 }
 
-/** Confirma que a senha pertence ao e-mail (cliente anon, sem persistir sessão). */
+/**
+ * Confirma que a senha pertence ao e-mail — service role, não anon (achado real 2026-12-01,
+ * testando convite ao vivo: com a chave anon, `signInWithPassword` sempre falhava com
+ * "captcha protection: request disallowed" porque esse projeto tem captcha ligado pro login
+ * público; chave anon nunca verificava senha nenhuma, correta ou não). Seguro usar service
+ * role aqui: é chamada 100% server-side, nunca exposta ao cliente, e esse arquivo já usa
+ * `supabaseAdmin` (mesma chave) pra tudo mais — não amplia o que o servidor já podia fazer.
+ */
 async function verifyExistingUserPassword(email: string, password: string) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anon) {
+  const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceRole) {
     return { ok: false as const, error: "Configuração do servidor incompleta." };
   }
-  const client = createClient(url, anon, {
+  const client = createClient(url, serviceRole, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await client.auth.signInWithPassword({ email, password });

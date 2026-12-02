@@ -127,9 +127,12 @@ export async function POST(req: Request, { params }: Params) {
       );
     }
 
+    // Service role, não anon — achado real 2026-12-01: com a chave anon, signInWithPassword
+    // sempre falha com "captcha protection" (projeto tem captcha ligado pro login público),
+    // então essa checagem nunca validava senha nenhuma. Chamada 100% server-side.
     const sbAnon = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
       { auth: { persistSession: false } },
     );
 
