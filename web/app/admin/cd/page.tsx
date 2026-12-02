@@ -833,7 +833,20 @@ function PedidosDespacho({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={fornecedorFiltro} onChange={(e) => setFornecedorFiltro(e.target.value)} className="u-input h-9 max-w-xs text-sm">
+          <option value="">Todos os fornecedores do CD</option>
+          {fornecedoresCd.map((f) => (
+            <option key={f.id} value={f.id}>{f.nome}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={load}
+          className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10"
+        >
+          Atualizar
+        </button>
         {PEDIDOS_SUBABAS.map((s) => (
           <button
             key={s.key}
@@ -849,22 +862,6 @@ function PedidosDespacho({
             {s.label} ({abasCount[s.key]})
           </button>
         ))}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <select value={fornecedorFiltro} onChange={(e) => setFornecedorFiltro(e.target.value)} className="u-input h-9 max-w-xs text-sm">
-          <option value="">Todos os fornecedores do CD</option>
-          {fornecedoresCd.map((f) => (
-            <option key={f.id} value={f.id}>{f.nome}</option>
-          ))}
-        </select>
-        <button
-          type="button"
-          onClick={load}
-          className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10"
-        >
-          Atualizar
-        </button>
       </div>
 
       {error && <Alert variant="danger">{error}</Alert>}

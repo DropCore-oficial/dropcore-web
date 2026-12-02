@@ -17,8 +17,13 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
-const MAX_IDS = 10;
+// Sem limite baixo nem travado em 1 número fixo: cada id ainda baixa 1 PDF (até
+// FETCH_TIMEOUT_MS) e mescla tudo numa função só, então um lote realmente enorme pode
+// estourar maxDuration — não travamos mais em 10, mas um teto bem folgado evita que um
+// clique "selecionar todos" acidental numa lista gigante derrube a função sem gerar nada.
+const MAX_IDS = 300;
 const FETCH_TIMEOUT_MS = 45_000;
 const MAX_SINGLE_PDF_BYTES = 12 * 1024 * 1024;
 
