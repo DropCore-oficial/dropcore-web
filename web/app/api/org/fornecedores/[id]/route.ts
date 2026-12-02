@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { deleteFornecedorCascade } from "@/lib/fornecedorDeleteCascade";
-import { OrgAuthError, orgErrorHttpStatus, requireAdminForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, orgErrorHttpStatus, requireOrgPermission, getUserIdFromBearerOrCookies } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { clampMensalidadeDiaVencimento } from "@/lib/mensalidadeDiaVencimento";
 import { logAdminAction } from "@/lib/adminAuditLog";
@@ -24,7 +24,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
     }
 
-    await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "fornecedores.editar");
 
     const { id } = await params;
     if (!id) return NextResponse.json({ error: "id é obrigatório" }, { status: 400 });
@@ -118,7 +118,9 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
       return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
     }
 
-    const { user_id } = await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "fornecedores.excluir");
+    const user_id = await getUserIdFromBearerOrCookies(req);
+    if (!user_id) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
 
     const { id } = await params;
     if (!id) return NextResponse.json({ error: "id é obrigatório" }, { status: 400 });

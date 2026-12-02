@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { assertPodeAtivarMaisSkus } from "@/lib/planos";
-import { orgErrorHttpStatus, requireAdmin } from "@/lib/apiOrgAuth";
+import { orgErrorHttpStatus, requireMePermission } from "@/lib/apiOrgAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ function supabaseService() {
 
 export async function PATCH(req: Request) {
   try {
-    const { org_id, plano } = await requireAdmin(req);
+    const { org_id, plano } = await requireMePermission(req, "catalogo.editar");
 
     const body = await req.json();
     const id = body?.id;

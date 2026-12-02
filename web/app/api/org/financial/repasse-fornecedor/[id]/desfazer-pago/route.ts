@@ -5,7 +5,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
 export const runtime = "nodejs";
@@ -16,7 +16,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { org_id, user_id: actorId } = await requireAdmin(req);
+    const { org_id, user_id: actorId } = await requireMePermission(req, "financeiro.repasse_marcar_pago");
     const { id } = await params;
 
     const { data, error } = await supabaseAdmin.rpc("fn_org_repasse_fornecedor_desfazer_pago", {
@@ -45,9 +45,8 @@ export async function POST(
 
     return NextResponse.json({ ok: true, status: "pendente", mensagem: "Pagamento desfeito. Repasse voltou pra pendente." });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

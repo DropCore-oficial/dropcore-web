@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { OrgAuthError, requireOrgStaffForOrgId, getMe } from "@/lib/apiOrgAuth";
+import { OrgAuthError, requireOrgPermission, requireMePermission } from "@/lib/apiOrgAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,9 +29,10 @@ export async function GET(req: Request) {
     let isOperacional: boolean;
     if (orgIdParam) {
       orgId = orgIdParam;
-      ({ isOperacional } = await requireOrgStaffForOrgId(req, orgId));
+      const staff = await requireOrgPermission(req, orgId, "catalogo.ver");
+      isOperacional = staff.isOperacional;
     } else {
-      const me = await getMe(req);
+      const me = await requireMePermission(req, "catalogo.ver");
       orgId = me.org_id;
       isOperacional = me.role_base === "operacional";
     }

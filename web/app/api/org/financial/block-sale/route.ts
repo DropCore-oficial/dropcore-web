@@ -7,7 +7,7 @@
  * Apenas admin/owner (operações financeiras só server-side).
  */
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { executeBlockSale } from "@/lib/blockSale";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -21,7 +21,7 @@ function toNum(v: unknown): number {
 
 export async function POST(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "pedidos.criar_manual");
     const body = await req.json();
     const seller_id = body?.seller_id ?? null;
     const fornecedor_id = body?.fornecedor_id ?? null;
@@ -102,9 +102,8 @@ export async function POST(req: Request) {
       ciclo_repasse: result.ciclo_repasse,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

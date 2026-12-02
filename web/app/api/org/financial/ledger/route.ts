@@ -6,7 +6,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -128,7 +128,7 @@ async function loadLedgerItems(orgId: string, statuses: string[]) {
 
 export async function GET(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "financeiro.ver");
     const { searchParams } = new URL(req.url);
     const statusesParam = searchParams.get("statuses");
     const statuses = statusesParam
@@ -147,9 +147,8 @@ export async function GET(req: Request) {
     const items = await loadLedgerItems(org_id, statuses);
     return NextResponse.json(items);
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { toTitleCase } from "@/lib/formatText";
-import { orgErrorHttpStatus, requireAdmin } from "@/lib/apiOrgAuth";
+import { orgErrorHttpStatus, requireMePermission } from "@/lib/apiOrgAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ function supabaseService() {
 
 export async function PATCH(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "catalogo.editar");
 
     const { id, patch } = await req.json();
     if (!id) return NextResponse.json({ error: "Faltou id." }, { status: 400 });

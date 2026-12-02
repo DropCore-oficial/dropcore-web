@@ -4,7 +4,7 @@
  * só pelo motivo. body: { fornecedor_id, sku_id, quantidade, motivo, observacao? }
  */
 import { NextResponse } from "next/server";
-import { OrgAuthError, orgErrorHttpStatus, requireAdminForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, orgErrorHttpStatus, requireOrgPermission, getUserIdFromBearerOrCookies } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyCdBaixaManual } from "@/lib/notifyCdFornecedor";
 
@@ -18,7 +18,9 @@ export async function POST(req: Request) {
     const { searchParams } = new URL(req.url);
     const orgId = (searchParams.get("orgId") || "").trim();
     if (!orgId) return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
-    const { user_id } = await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "cd.baixa_manual");
+    const user_id = await getUserIdFromBearerOrCookies(req);
+    if (!user_id) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
 
     const body = await req.json().catch(() => ({}));
     const fornecedorId = typeof body?.fornecedor_id === "string" ? body.fornecedor_id.trim() : "";

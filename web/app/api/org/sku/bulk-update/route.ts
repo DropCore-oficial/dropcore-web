@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function PATCH(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "catalogo.editar");
 
     const body = await req.json();
     const skus: string[] = Array.isArray(body?.skus) ? body.skus : [];
@@ -49,8 +49,8 @@ export async function PATCH(req: Request) {
 
     return NextResponse.json({ ok: true, count: clean.length });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro no bulk-update";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

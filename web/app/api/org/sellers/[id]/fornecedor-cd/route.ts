@@ -11,7 +11,7 @@
  *             { vinculo_id, acao: "cortesia", cortesia: boolean, cortesia_ate?: string|null }
  */
 import { NextResponse } from "next/server";
-import { OrgAuthError, orgErrorHttpStatus, requireAdminForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, orgErrorHttpStatus, requireOrgPermission, getUserIdFromBearerOrCookies } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifySellerVinculoFornecedorCd, notifySellerDesvinculoFornecedorCd } from "@/lib/notifySellerVinculoFornecedorCd";
 
@@ -24,7 +24,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const orgId = (searchParams.get("orgId") || "").trim();
     if (!orgId) return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
 
-    await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "sellers.vincular_fornecedor_cd");
     const { id: sellerId } = await params;
 
     const { data, error } = await supabaseAdmin.rpc("fn_seller_fornecedor_vinculos_lista", {
@@ -47,7 +47,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const orgId = (searchParams.get("orgId") || "").trim();
     if (!orgId) return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
 
-    const { user_id } = await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "sellers.vincular_fornecedor_cd");
+    const user_id = await getUserIdFromBearerOrCookies(req);
+    if (!user_id) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
     const { id: sellerId } = await params;
     const body = await req.json().catch(() => ({}));
     const fornecedorId = typeof body?.fornecedor_id === "string" ? body.fornecedor_id.trim() : "";
@@ -93,11 +95,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const orgId = (searchParams.get("orgId") || "").trim();
     if (!orgId) return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
 
-    await requireAdminForOrgId(req, orgId);
     await params; // sellerId não é usado aqui — vinculo_id já identifica a linha com segurança.
     const body = await req.json().catch(() => ({}));
     const vinculoId = typeof body?.vinculo_id === "string" ? body.vinculo_id.trim() : "";
     if (!vinculoId) return NextResponse.json({ error: "vinculo_id é obrigatório." }, { status: 400 });
+
+    // "cortesia" tem permissão própria (mais restrita que vincular/desvincular) — gatear pela
+    // ação real, não por um check genérico no topo da função.
+    await requireOrgPermission(req, orgId, body?.acao === "cortesia" ? "sellers.cortesia" : "sellers.vincular_fornecedor_cd");
 
     if (body?.acao === "desvincular") {
       const { data, error } = await supabaseAdmin.rpc("fn_seller_fornecedor_desvincular", {

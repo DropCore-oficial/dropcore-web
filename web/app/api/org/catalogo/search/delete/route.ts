@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { orgErrorHttpStatus, requireAdmin } from "@/lib/apiOrgAuth";
+import { orgErrorHttpStatus, requireMePermission } from "@/lib/apiOrgAuth";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ function supabaseService() {
 
 export async function DELETE(req: Request) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
+    const { user_id, org_id } = await requireMePermission(req, "catalogo.excluir");
 
     const { id } = await req.json();
     if (!id) return NextResponse.json({ error: "Faltou id." }, { status: 400 });

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { OrgAuthError, requireOrgStaffForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, requireOrgPermission } from "@/lib/apiOrgAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,7 +41,7 @@ export async function GET(req: Request) {
         { status: 400 }
       );
     }
-    await requireOrgStaffForOrgId(req, org_id);
+    await requireOrgPermission(req, org_id, "catalogo.ver");
     const pai = String(searchParams.get("pai") || "").trim().toUpperCase();
 
     if (!pai.match(/^[A-Z]+\d{6}$/) || !pai.endsWith("000")) {

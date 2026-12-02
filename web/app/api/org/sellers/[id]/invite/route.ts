@@ -6,7 +6,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { resolveInvitePublicOrigin } from "@/lib/appOrigin";
 import { clampPortalTrialDiasConvite } from "@/lib/portalTrial";
 import { applyPortalTrialFromInviteForSeller } from "@/lib/applyPortalTrialFromInvite";
@@ -19,7 +19,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "sellers.convite");
     const { id: seller_id } = await params;
     const body = await req.json().catch(() => ({}));
     const portal_trial_dias = clampPortalTrialDiasConvite(body?.portal_trial_dias);
@@ -77,8 +77,8 @@ export async function POST(
       portal_trial_dias: (invite as { portal_trial_dias?: number }).portal_trial_dias ?? portal_trial_dias,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

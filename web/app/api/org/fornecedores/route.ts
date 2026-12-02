@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import {
   OrgAuthError,
-  requireAdmin,
-  requireAdminForOrgId,
+  orgErrorHttpStatus,
+  requireMePermission,
+  requireOrgPermission,
 } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { mensalidadeDiaVencimentoHojeSaoPaulo } from "@/lib/mensalidadeDiaVencimento";
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
     }
 
-    await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "fornecedores.ver");
 
     const { data, error } = await supabaseAdmin
       .from("fornecedores")
@@ -68,7 +69,7 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "fornecedores.editar");
     const body = await req.json().catch(() => ({}));
     const nome = String(body?.nome ?? "").trim();
     if (!nome) {
@@ -89,13 +90,8 @@ export async function POST(req: Request) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json(data);
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização."
-        ? 401
-        : msg === "Sem permissão."
-          ? 403
-          : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

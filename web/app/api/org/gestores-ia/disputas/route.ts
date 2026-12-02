@@ -1,11 +1,12 @@
 /**
  * GET /api/org/gestores-ia/disputas — lista os casos de disputa fornecedor x seller que a
- * Amanda detectou (reclamação real do Mercado Livre com evidência anexada). Admin-only,
- * mesmo padrão de acesso do resto do financeiro (requireAdmin + supabaseAdmin, não RPC).
+ * Amanda detectou (reclamação real do Mercado Livre com evidência anexada). Owner/admin
+ * sempre; operacional só com permissão "disputas.ver" (requireMePermission + supabaseAdmin,
+ * não RPC).
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { DISPUTAS_EVIDENCIAS_BUCKET } from "@/lib/ai/gestorDisputasFornecedorDados";
 
 const SIGNED_URL_EXPIRA_SEGUNDOS = 60 * 10;
@@ -15,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "disputas.ver");
 
     const { data: casosRaw, error } = await supabaseAdmin
       .from("seller_ai_disputas_fornecedor")
@@ -66,8 +67,8 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ ok: true, casos: resultado });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

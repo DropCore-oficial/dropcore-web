@@ -3,7 +3,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { toTitleCase } from "@/lib/formatText";
 import { notifyEstoqueBaixo } from "@/lib/notifyEstoqueBaixo";
 import { upsertProdutoTabelaMedidas } from "@/lib/produtoTabelaMedidasDb";
@@ -42,7 +42,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "catalogo.aprovar_alteracao");
     const { id } = await params;
     const { data: alteracao, error: fetchErr } = await supabaseAdmin
       .from("sku_alteracoes_pendentes")
@@ -62,6 +62,7 @@ export async function POST(
 
     /** Exclusão de grupo inteiro — só após aprovação explícita da DropCore (admin). */
     if (dados._solicitacao_dropcore === "exclusao_grupo" && typeof dados.grupo_key === "string") {
+      await requireMePermission(req, "catalogo.aprovar_em_massa");
       const gk = dados.grupo_key.trim().toUpperCase();
       const { data: skusGrupo, error: sgErr } = await supabaseAdmin
         .from("skus")
@@ -291,7 +292,8 @@ export async function POST(
 
     return NextResponse.json({ ok: true, mensagem: "Alterações aprovadas e aplicadas." });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    return NextResponse.json({ error: msg }, { status: 401 });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

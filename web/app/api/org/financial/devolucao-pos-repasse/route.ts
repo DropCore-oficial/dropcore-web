@@ -7,7 +7,7 @@
  * Apenas admin/owner.
  */
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { registrarDevolucaoPosRepasse } from "@/lib/devolucaoPosRepasse";
 
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "disputas.debito_pos_repasse");
     const body = await req.json();
     const ledger_id = body?.ledger_id != null ? String(body.ledger_id).trim() : null;
     const ciclo_a_descontar: string | null =
@@ -37,9 +37,8 @@ export async function POST(req: Request) {
       mensagem: `Débito registrado. Será descontado no repasse do ciclo ${resultado.cicloADescontar}. Valor devolvido ao seller.`,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

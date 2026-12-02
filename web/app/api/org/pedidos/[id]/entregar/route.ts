@@ -8,7 +8,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { promoverPedidoParaPostado } from "@/lib/pedidoPostadoPromote";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
+    const { user_id, org_id } = await requireMePermission(req, "pedidos.confirmar_entrega");
     const { id: pedido_id } = await params;
 
     if (!pedido_id) {
@@ -76,9 +76,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ciclo_repasse: promote.ciclo_repasse,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

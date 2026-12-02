@@ -1,15 +1,15 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { mensalidadeDiaVencimentoFromDataEntrada } from "@/lib/mensalidadeDiaVencimento";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Segurança: apenas owner/admin da org (requireAdmin). Dados filtrados por org_id — um seller (cadastro) não tem login; quem acessa é sempre membro da org, vendo só sellers da própria org.
+// Segurança: owner/admin sempre; operacional só com permissão "sellers.ver"/"sellers.editar" (requireMePermission). Dados filtrados por org_id — um seller (cadastro) não tem login; quem acessa é sempre membro da org, vendo só sellers da própria org.
 export async function GET(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "sellers.ver");
     const { searchParams } = new URL(req.url);
     const status = searchParams.get("status")?.trim();
     const q = searchParams.get("q")?.trim().toLowerCase();
@@ -54,15 +54,15 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ items: enriched, total_count: count ?? enriched.length });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }
 
 export async function POST(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "sellers.editar");
     const body = await req.json();
     const nome = String(body?.nome ?? "").trim();
     const documentoRaw = body?.documento != null ? String(body.documento).trim() : "";
@@ -111,8 +111,8 @@ export async function POST(req: Request) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json(data);
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

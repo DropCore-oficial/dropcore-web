@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
 export const runtime = "nodejs";
@@ -8,11 +8,12 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
     const body = await req.json();
     const sku = body?.sku ? String(body.sku).trim().toUpperCase() : null;
     const skuPai = body?.skuPai ? String(body.skuPai).trim().toUpperCase() : null;
     const mode: "delete" | "soft" = body?.mode === "soft" ? "soft" : "delete";
+    // "soft" é só inativar (menos sensível que apagar de vez).
+    const { user_id, org_id } = await requireMePermission(req, mode === "soft" ? "catalogo.editar" : "catalogo.excluir");
 
     if (!sku && !skuPai) {
       return NextResponse.json({ error: "sku ou skuPai obrigatório" }, { status: 400 });
@@ -55,8 +56,8 @@ export async function POST(req: Request) {
     await logAdminAction({ req, orgId: org_id, actorUserId: user_id, action: "sku.excluir", targetTable: "skus", targetId: sku ?? undefined, detalhes: { modo: "sku" } });
     return NextResponse.json({ ok: true, mode, sku });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro no delete";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

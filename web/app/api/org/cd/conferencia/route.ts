@@ -3,7 +3,7 @@
  * Operador confirma a entrada física de uma remessa declarada. body: { remessa_id, quantidade_conferida, observacao? }
  */
 import { NextResponse } from "next/server";
-import { OrgAuthError, orgErrorHttpStatus, requireOrgStaffForOrgId, getUserIdFromBearerOrCookies } from "@/lib/apiOrgAuth";
+import { OrgAuthError, orgErrorHttpStatus, requireOrgPermission, getUserIdFromBearerOrCookies } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyCdRemessaConferida } from "@/lib/notifyCdFornecedor";
 
@@ -15,7 +15,7 @@ export async function POST(req: Request) {
     const { searchParams } = new URL(req.url);
     const orgId = (searchParams.get("orgId") || "").trim();
     if (!orgId) return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
-    await requireOrgStaffForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "cd.remessa.conferir");
     const user_id = await getUserIdFromBearerOrCookies(req);
     if (!user_id) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
 

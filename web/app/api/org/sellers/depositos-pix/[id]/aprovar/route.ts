@@ -15,7 +15,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { logAdminAction } from "@/lib/adminAuditLog";
 import { processarDepositoAprovado } from "@/lib/depositoPixProcessor";
 import { pagamentoAprovadoPorBusca } from "@/lib/depositoPixMercadoPagoSync";
@@ -29,10 +29,12 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
     const { id } = await params;
     const body = await req.json().catch(() => ({}));
     const force = body?.force === true;
+    // "force" bypassa a confirmação do Mercado Pago — permissão própria, mais sensível que a
+    // aprovação normal (ver nota de topo: já causou crédito duplicado por engano).
+    const { user_id, org_id } = await requireMePermission(req, force ? "financeiro.pix_force_approve" : "financeiro.pix_aprovar");
 
     const { data: deposito, error: fetchErr } = await supabaseAdmin
       .from("seller_depositos_pix")
@@ -115,9 +117,8 @@ export async function POST(
       saldo_atual: updated?.saldo_atual != null ? Number(updated.saldo_atual) : undefined,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

@@ -3,7 +3,7 @@
  * Histórico completo do CD (remessa declarada, conferência, baixa manual), paginado.
  */
 import { NextResponse } from "next/server";
-import { OrgAuthError, orgErrorHttpStatus, requireOrgStaffForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, orgErrorHttpStatus, requireOrgPermission } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const runtime = "nodejs";
@@ -16,7 +16,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const orgId = (searchParams.get("orgId") || "").trim();
     if (!orgId) return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
-    await requireOrgStaffForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "cd.estoque.ver");
 
     const fornecedorId = searchParams.get("fornecedorId")?.trim() || null;
     const page = Math.max(0, parseInt(searchParams.get("page") || "0", 10) || 0);

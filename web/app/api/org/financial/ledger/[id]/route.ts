@@ -9,7 +9,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { logAdminAction } from "@/lib/adminAuditLog";
 import { notifyFornecedorDevolucao } from "@/lib/notifyFornecedorDevolucao";
 import { notifySellerPedidoAtencao } from "@/lib/notifySellerPedidoAtencao";
@@ -29,7 +29,6 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
     const { id } = await params;
     const body = await req.json();
     const status = body?.status != null ? String(body.status).trim().toUpperCase() : null;
@@ -40,6 +39,12 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    // Permissão varia por transição — DEVOLVIDO libera saldo pro seller (mais sensível) e
+    // EM_DEVOLUCAO trava o ledger, enquanto ENTREGUE/AGUARDANDO_REPASSE é só confirmação de
+    // entrega — não dá pra gatear o endpoint inteiro com uma permissão só.
+    const permission =
+      status === "EM_DEVOLUCAO" ? "disputas.registrar_devolucao" : status === "DEVOLVIDO" ? "disputas.confirmar_devolucao" : "pedidos.confirmar_entrega";
+    const { user_id, org_id } = await requireMePermission(req, permission);
 
     const { data: row, error: fetchErr } = await supabaseAdmin
       .from("financial_ledger")
@@ -185,9 +190,8 @@ export async function PATCH(
       ...(mensagem && { mensagem }),
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

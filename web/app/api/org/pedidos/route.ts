@@ -5,7 +5,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { executeBlockSale } from "@/lib/blockSale";
 import { isInadimplente } from "@/lib/inadimplencia";
 import { createOrderCore } from "@/lib/order/createOrderCore";
@@ -96,7 +96,7 @@ async function resolverIdsPorNome(orgId: string, busca: string): Promise<{ selle
 
 export async function GET(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "pedidos.ver");
     const { searchParams } = new URL(req.url);
     const statusParam = searchParams.get("status")?.trim();
     const statusArray = statusParam
@@ -239,16 +239,15 @@ export async function GET(req: Request) {
       abas,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }
 
 export async function POST(req: Request) {
   try {
-    const { org_id, plano } = await requireAdmin(req);
+    const { org_id, plano } = await requireMePermission(req, "pedidos.criar_manual");
     const body = await req.json();
     const seller_id = body?.seller_id ?? null;
     const fornecedor_id = body?.fornecedor_id ?? null;
@@ -665,9 +664,8 @@ export async function POST(req: Request) {
       criado_em: pedido.criado_em,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

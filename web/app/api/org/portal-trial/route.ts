@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { orgErrorHttpStatus, requireAdmin } from "@/lib/apiOrgAuth";
+import { orgErrorHttpStatus, requireMePermission } from "@/lib/apiOrgAuth";
 import { trialValidoAteSomarDias } from "@/lib/portalTrial";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "mensalidades.trial");
     const [sellersRes, fornRes] = await Promise.all([
       supabaseAdmin
         .from("sellers")
@@ -46,7 +46,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "mensalidades.trial");
     const body = await req.json();
     const tipo = String(body?.tipo ?? "").toLowerCase();
     const entidade_id = String(body?.entidade_id ?? "").trim();
@@ -93,7 +93,7 @@ export async function POST(req: Request) {
 /** Remove o teste grátis do portal (trial_valido_ate = null). */
 export async function DELETE(req: Request) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
+    const { user_id, org_id } = await requireMePermission(req, "mensalidades.trial");
     const body = await req.json().catch(() => ({}));
     const tipo = String(body?.tipo ?? "").toLowerCase();
     const entidade_id = String(body?.entidade_id ?? "").trim();

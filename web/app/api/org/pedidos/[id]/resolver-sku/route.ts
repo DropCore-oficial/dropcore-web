@@ -10,7 +10,7 @@
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { submitSellerErpPedido } from "@/lib/erp/submitSellerErpPedido";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
@@ -21,7 +21,7 @@ const STATUS_RESOLVIVEIS = ["produto_nao_vinculado", "anuncio_sem_sku"];
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
+    const { user_id, org_id } = await requireMePermission(req, "pedidos.resolver_sku");
     const { id: pedido_id } = await params;
     if (!pedido_id) return NextResponse.json({ error: "ID do pedido é obrigatório." }, { status: 400 });
 
@@ -131,9 +131,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       valor_total: resultado.valor_total,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status =
-      msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

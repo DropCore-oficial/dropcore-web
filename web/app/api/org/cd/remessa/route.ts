@@ -4,7 +4,7 @@
  * body: { fornecedor_id, sku_id, quantidade, observacao? }
  */
 import { NextResponse } from "next/server";
-import { OrgAuthError, orgErrorHttpStatus, requireOrgStaffForOrgId, getUserIdFromBearerOrCookies } from "@/lib/apiOrgAuth";
+import { OrgAuthError, orgErrorHttpStatus, requireOrgPermission, getUserIdFromBearerOrCookies } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyAdminsCdRemessaDeclarada } from "@/lib/notifyAdminsCdRemessaDeclarada";
 import { notifyCdRemessaDeclaradaPeloAdmin } from "@/lib/notifyCdFornecedor";
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
     const { searchParams } = new URL(req.url);
     const orgId = (searchParams.get("orgId") || "").trim();
     if (!orgId) return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
-    await requireOrgStaffForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "cd.remessa.lancar");
     const user_id = await getUserIdFromBearerOrCookies(req);
     if (!user_id) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
 

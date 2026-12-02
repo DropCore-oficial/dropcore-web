@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { OrgAuthError, requireOrgStaffForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, requireOrgPermission } from "@/lib/apiOrgAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "orgId é obrigatório" }, { status: 400 });
     }
 
-    await requireOrgStaffForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "catalogo.ver");
 
     const supabaseAdmin = createClient(url, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },

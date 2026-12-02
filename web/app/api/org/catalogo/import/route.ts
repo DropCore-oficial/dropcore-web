@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { toTitleCase } from "@/lib/formatText";
 import { assertPodeAtivarMaisSkus } from "@/lib/planos";
 
@@ -54,7 +54,7 @@ function normalizeRow(row: Record<string, unknown>): Record<string, unknown> | n
 
 export async function POST(req: Request) {
   try {
-    const { org_id, plano } = await requireAdmin(req);
+    const { org_id, plano } = await requireMePermission(req, "catalogo.importar");
     const body = await req.json();
     const fornecedorId = typeof body?.fornecedorId === "string" ? body.fornecedorId.trim() : "";
     const rows = Array.isArray(body?.rows) ? body.rows : [];
@@ -155,8 +155,8 @@ export async function POST(req: Request) {
       total: normalized.length,
     });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

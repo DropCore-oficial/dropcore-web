@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { getMe, requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { toTitleCase } from "@/lib/formatText";
 import { assertPodeAtivarMaisSkus } from "@/lib/planos";
 import { logAdminAction } from "@/lib/adminAuditLog";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
   try {
-    const { org_id, role_base } = await getMe(req);
+    const { org_id, role_base } = await requireMePermission(req, "catalogo.ver");
 
     const { data, error } = await supabaseAdmin
       .from("skus")
@@ -52,9 +52,9 @@ export async function GET(req: Request) {
 
     return NextResponse.json(items);
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro no GET /api/org/sku";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }
 
@@ -64,7 +64,7 @@ export async function GET(req: Request) {
  */
 export async function POST(req: Request) {
   try {
-    const { org_id, plano } = await requireAdmin(req);
+    const { org_id, plano } = await requireMePermission(req, "catalogo.editar");
     const body = await req.json();
     const items = body?.items;
 
@@ -143,9 +143,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json(data || []);
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro no POST /api/org/sku";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }
 
@@ -155,7 +155,7 @@ export async function POST(req: Request) {
  */
 export async function DELETE(req: Request) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
+    const { user_id, org_id } = await requireMePermission(req, "catalogo.excluir");
     const body = await req.json().catch(() => ({}));
 
     const sku: string | undefined = body?.sku;
@@ -204,8 +204,8 @@ export async function DELETE(req: Request) {
     await logAdminAction({ req, orgId: org_id, actorUserId: user_id, action: "sku.excluir", targetTable: "skus", detalhes: { modo: "skus", skus: clean } });
     return NextResponse.json({ ok: true, deleted: "skus", count: clean.length });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro no DELETE /api/org/sku";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }

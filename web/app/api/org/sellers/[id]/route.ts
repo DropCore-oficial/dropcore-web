@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
 import { uuidNormFornecedor } from "@/lib/applySellerFornecedorIdChange";
 import { clampMensalidadeDiaVencimento } from "@/lib/mensalidadeDiaVencimento";
 import { deleteSellerCascade } from "@/lib/sellerDeleteCascade";
@@ -15,13 +15,13 @@ function uuidNorm(v: unknown): string | null {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Segurança: requireAdmin + .eq("org_id", org_id) — cada org só acessa seus próprios sellers; seller (cadastro) não é usuário de login.
+// Segurança: requireMePermission ("sellers.ver" etc) + .eq("org_id", org_id) — cada org só acessa seus próprios sellers; seller (cadastro) não é usuário de login.
 export async function GET(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { org_id } = await requireAdmin(req);
+    const { org_id } = await requireMePermission(req, "sellers.ver");
     const { id } = await params;
 
     const { data: seller, error: sellerErr } = await supabaseAdmin
@@ -46,9 +46,9 @@ export async function GET(
 
     return NextResponse.json({ ...seller, movimentacoes: movimentacoes ?? [] });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }
 
@@ -57,9 +57,15 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { org_id, user_id } = await requireAdmin(req);
+    const { org_id, user_id } = await requireMePermission(req, "sellers.editar");
     const { id } = await params;
     const body = await req.json();
+    // Sub-ações mais sensíveis dentro deste PATCH têm permissão própria, além do
+    // "sellers.editar" base — mudar fornecedor/CD e liberar troca antecipada não são a
+    // mesma coisa que editar cadastro.
+    if (body?.fornecedor_id !== undefined) await requireMePermission(req, "sellers.vincular_fornecedor_cd");
+    if (body?.fornecedor_desvinculo_liberado !== undefined) await requireMePermission(req, "sellers.liberar_troca_antecipada");
+    if (body?.mensalidade_dia_vencimento !== undefined) await requireMePermission(req, "sellers.editar_vencimento");
 
     const { data: curRow, error: curErr } = await supabaseAdmin
       .from("sellers")
@@ -244,9 +250,9 @@ export async function PATCH(
 
     return NextResponse.json(data);
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }
 
@@ -255,7 +261,7 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { user_id, org_id } = await requireAdmin(req);
+    const { user_id, org_id } = await requireMePermission(req, "sellers.excluir");
     const { id } = await params;
 
     const result = await deleteSellerCascade(supabaseAdmin, org_id, id);
@@ -275,8 +281,8 @@ export async function DELETE(
 
     return NextResponse.json({ ok: true });
   } catch (e: unknown) {
+    if (e instanceof OrgAuthError) return NextResponse.json({ error: e.message }, { status: e.statusCode });
     const msg = e instanceof Error ? e.message : "Erro inesperado";
-    const status = msg === "Unauthorized" || msg === "Usuário sem organização." ? 401 : msg === "Sem permissão." ? 403 : 500;
-    return NextResponse.json({ error: msg }, { status });
+    return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });
   }
 }
