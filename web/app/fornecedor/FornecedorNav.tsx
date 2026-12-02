@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppBarEndDesktopAuth, AppBarEndMobileAuth } from "@/components/AppBarEndAuth";
 import { DropCoreLogo } from "@/components/DropCoreLogo";
 import { MobileAppBar } from "@/components/MobileAppBar";
@@ -65,11 +65,20 @@ function IconWarehouse({ active }: { active: boolean }) {
     </svg>
   );
 }
+function IconShoppingBag({ active }: { active: boolean }) {
+  return (
+    <svg className={`h-5 w-5 shrink-0 ${active ? "text-emerald-500" : "text-current"}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+      <path d="M3 6h18" />
+      <path d="M16 10a4 4 0 0 1-8 0" />
+    </svg>
+  );
+}
 
-type NavKey = "dashboard" | "produtos" | "pedidos" | "cd" | "cadastro" | "integracoes";
+type NavKey = "dashboard" | "produtos" | "pedidos" | "cd" | "cadastro" | "integracoes" | "meus-pedidos-ml";
 
-/** Só mobile agora — desktop mostra as 6 categorias direto na barra, sem "Mais". */
-const NAV_MAIS_MENU_KEYS_MOBILE = ["cd", "integracoes", "cadastro"] as const satisfies readonly NavKey[];
+/** Só mobile agora — desktop mostra as categorias direto na barra, sem "Mais". */
+const NAV_MAIS_MENU_KEYS_MOBILE = ["cd", "integracoes", "meus-pedidos-ml", "cadastro"] as const satisfies readonly NavKey[];
 
 export function FornecedorNav({
   active,
@@ -81,9 +90,12 @@ export function FornecedorNav({
 }) {
   const router = useRouter();
   const [mobileMaisOpen, setMobileMaisOpen] = useState(false);
+  const [desktopMaisOpen, setDesktopMaisOpen] = useState(false);
+  const desktopMaisRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMobileMaisOpen(false);
+    setDesktopMaisOpen(false);
   }, [active]);
 
   useEffect(() => {
@@ -94,6 +106,23 @@ export function FornecedorNav({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [mobileMaisOpen]);
+
+  useEffect(() => {
+    if (!desktopMaisOpen) return;
+    function onDoc(e: MouseEvent) {
+      if (desktopMaisRef.current?.contains(e.target as Node)) return;
+      setDesktopMaisOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setDesktopMaisOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [desktopMaisOpen]);
 
   async function sair() {
     await supabaseBrowser.auth.signOut();
@@ -152,6 +181,37 @@ export function FornecedorNav({
                 <IconCadastro active={active === "cadastro"} />
                 Cadastro
               </Link>
+              <div className="relative shrink-0" ref={desktopMaisRef}>
+                <button
+                  type="button"
+                  onClick={() => setDesktopMaisOpen((v) => !v)}
+                  aria-expanded={desktopMaisOpen}
+                  aria-haspopup="menu"
+                  className={linkClass("meus-pedidos-ml") + " gap-1.5"}
+                >
+                  Mais
+                  <svg className={`h-4 w-4 shrink-0 opacity-70 transition-transform duration-200 ${desktopMaisOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+                {desktopMaisOpen && (
+                  <div className="absolute right-0 top-full z-[100] mt-1 w-56 rounded-xl border border-[var(--card-border)] bg-[var(--card)] py-1.5 shadow-lg ring-1 ring-[var(--foreground)]/[0.06]" role="menu">
+                    <Link
+                      href="/fornecedor/meus-pedidos-ml"
+                      role="menuitem"
+                      onClick={() => setDesktopMaisOpen(false)}
+                      className={`mx-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                        active === "meus-pedidos-ml"
+                          ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100"
+                          : "text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
+                      }`}
+                    >
+                      <IconShoppingBag active={active === "meus-pedidos-ml"} />
+                      Meus Pedidos
+                    </Link>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
           <AppBarEndDesktopAuth context="fornecedor" onLogout={sair} />
@@ -196,6 +256,19 @@ export function FornecedorNav({
             >
               <IconPlug active={active === "integracoes"} />
               Integrações
+            </Link>
+            <Link
+              href="/fornecedor/meus-pedidos-ml"
+              role="menuitem"
+              className={`mx-2 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition-colors ${
+                active === "meus-pedidos-ml"
+                  ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100"
+                  : "text-[var(--foreground)] hover:bg-[var(--surface-hover)] active:bg-[var(--surface-hover)]"
+              }`}
+              onClick={() => setMobileMaisOpen(false)}
+            >
+              <IconShoppingBag active={active === "meus-pedidos-ml"} />
+              Meus Pedidos
             </Link>
             <Link
               href="/fornecedor/cadastro"

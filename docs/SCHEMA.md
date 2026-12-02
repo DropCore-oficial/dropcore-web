@@ -3765,6 +3765,67 @@ correções:
    significa "bruto" em `financial_ledger` mas "líquido do fornecedor" em
    `financial_repasse_fornecedor` — não é falha, mas confunde quem for mexer depois.
 
+## `fornecedor_pedidos_ml` — "Meus Pedidos", fornecedor puxa a própria venda do Mercado Livre pro DropCore (2026-12-02)
+
+`web/scripts/create-fornecedor-pedidos-ml.sql`. Pedido do Sr Stark: visão maior é o CD
+DropCore passar a fazer fulfillment também da venda que o fornecedor faz DIRETO na própria
+conta Mercado Livre dele (hoje o CD só despacha pedido de seller — modelo dropshipping).
+Antes de ligar o CD nisso (fase futura, com cobrança), 1º passo é só uma ajuda: o fornecedor
+consegue ver os próprios pedidos ML dentro do DropCore e imprimir a etiqueta de lá, sem sair
+da plataforma. **Sem cobrar nada, sem tocar no financeiro da DropCore** (sem repasse, sem
+`valor_dropcore`) — venda 100% do fornecedor, ML cobra a taxa dele direto. Piloto: só
+Djulios por enquanto (único fornecedor com `fornecedor_mercadolivre_integrations` ativa
+pra teste real).
+
+Tabela própria, não reaproveita `pedidos` de propósito: `pedidos` é profundamente acoplado
+ao modelo financeiro do seller (repasse, `valor_dropcore`, SKU do catálogo DropCore) — essa
+venda não tem seller no meio nem repasse nenhum. Misturar arriscava essas linhas caírem sem
+querer em alguma RPC financeira que assume todo pedido tem `seller_id`.
+
+Colunas: `org_id`, `fornecedor_id`, `marketplace_numero` (unique por fornecedor, idempotência),
+`marketplace_pack_id`, `status_ml` (status bruto do próprio ML, só informativo), `comprador_nome/cidade/uf`
+(do `shipment.receiver_address`, mesmo padrão de `buscarDestinatarioReal` no fluxo do
+seller), `valor_total`, `itens` (jsonb no formato `ItemInfoEtiqueta[]` de
+`lib/etiquetaInfoPagePdf.ts` — reaproveitado direto na hora de desenhar a etiqueta, sem
+remapear), `etiqueta_pdf_base64`/`etiqueta_buscada_em` (etiqueta já cropada/rotacionada pelo
+`mlBuscarEtiquetaPdf`, cacheada na 1ª busca), `criado_em_ml`. RLS deny-all (nenhuma
+policy) — só RPC `SECURITY DEFINER`/`service_role`: `fn_fornecedor_pedido_ml_upsert`
+(idempotente, `on conflict (fornecedor_id, marketplace_numero)`), `fn_fornecedor_pedido_ml_etiqueta_set`,
+`fn_fornecedor_pedido_ml_listar`, `fn_fornecedor_pedido_ml_etiqueta_get` (essa última
+devolve também `comprador_nome/valor_total/itens/criado_em_ml` — tudo que a rota de
+etiqueta precisa pra desenhar a tabela de produto, não só o PDF cru).
+
+Ingestão em `lib/fornecedorMercadoLivrePedidoIngest.ts`, reaproveitando ao máximo o cliente
+ML genérico já existente (`mercadoLivreApiClient.ts`): `mlBuscarOrderDetalheBruto`,
+`mlBuscarShipmentDetalheBruto`, `mlBuscarEtiquetaPdf` (mesmo pipeline que o seller já usa —
+"etiqueta tem que vir igual vem do seller", pedido explícito do Sr Stark) e a nova
+`mlBuscarIdsPedidosRecentesPorSeller` (`/orders/search`, só pra listar ids recentes — o
+detalhe de cada um busca depois, 1 a 1, via `mlBuscarOrderDetalheBruto`). Dois gatilhos de
+sincronização, ambos chamando a mesma função de ingestão:
+1. **Webhook** `app/api/webhooks/mercadolivre-fornecedor/route.ts` — reaproveita a MESMA
+   notificação `orders_v2` que já estava registrada no DevCenter só pra disparar sync de
+   estoque (nenhuma reconfiguração do lado do ML); agora também extrai o `resource` (igual
+   o webhook do seller) e ingere o pedido específico.
+2. **Pull manual** (botão "Atualizar" em `/fornecedor/meus-pedidos-ml`) — varre os últimos
+   30 dias via `/orders/search`, cobre o que o webhook perder.
+
+A etiqueta NUNCA fica pré-desenhada com a tabela de produto — `etiqueta_pdf_base64` guarda
+só o PDF cru (cropado/rotacionado pelo ML), e `desenharInfoPedidoNaEtiqueta` desenha a
+tabela por cima na hora de cada impressão (`app/api/fornecedor/meus-pedidos-ml/[id]/etiqueta/route.ts`),
+mesmo padrão já usado no CD (`pacotes-multi-fornecedor/etiqueta/route.ts`).
+
+Nav do fornecedor ganhou "Meus Pedidos" — achado ao vivo testando: a barra desktop do
+`FornecedorNav` foi desenhada pra caber exatamente 6 itens sem "Mais" (comentário antigo no
+código dizia isso); adicionar o 7º item direto quebrou o layout (texto cortado, sobrepondo
+o botão Sair). Corrigido movendo só o item novo pra dentro de um dropdown "Mais" no
+desktop também (mesmo padrão de interação — `useRef` + outside-click + Escape — que o
+`AdminNav` já usa), restaurando os 6 itens diretos na barra.
+
+**Pré-requisito a confirmar no ML, fora do código**: o app "DropCore Fornecedor" no
+DevCenter precisa ter leitura de pedido/envio liberada — até aqui só precisava de leitura
+de anúncio/estoque pra sincronizar. Se faltar escopo, a chamada falha com erro claro (não
+silencioso), não foi confirmado ainda se já está correto.
+
 ## Pendências conhecidas
 
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").

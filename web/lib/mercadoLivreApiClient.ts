@@ -1591,6 +1591,39 @@ export async function mlBuscarFaturamentoRealPeriodo(
   return total;
 }
 
+type MercadoLivreOrderSearchIdsResult = {
+  results?: { id?: number | string }[];
+  paging?: { total?: number };
+};
+
+/** Só os ids de pedido num período, via `/orders/search` (mesma fonte de verdade das outras
+ * funções deste arquivo) — usado pro pull manual ("Atualizar") de quem ainda não tem webhook
+ * cobrindo histórico, ex. `fornecedorMercadoLivrePedidoIngest.ts`. Detalhe de cada pedido
+ * (itens, comprador, etiqueta) busca depois, 1 a 1, via `mlBuscarOrderDetalheBruto`. */
+export async function mlBuscarIdsPedidosRecentesPorSeller(
+  ctx: MercadoLivreAuthContext,
+  dateFromIso: string,
+  dateToIso: string,
+  maxPaginas = 10
+): Promise<string[]> {
+  let offset = 0;
+  const ids: string[] = [];
+  for (let pagina = 0; pagina < maxPaginas; pagina++) {
+    const json = await mlGet<MercadoLivreOrderSearchIdsResult>(
+      `/orders/search?seller=${ctx.mlUserId}&order.date_created.from=${encodeURIComponent(dateFromIso)}&order.date_created.to=${encodeURIComponent(dateToIso)}&limit=50&offset=${offset}`,
+      ctx.accessToken
+    );
+    const results = json?.results ?? [];
+    if (results.length === 0) break;
+    for (const o of results) {
+      if (o.id != null) ids.push(String(o.id));
+    }
+    offset += results.length;
+    if (offset >= (json?.paging?.total ?? 0)) break;
+  }
+  return ids;
+}
+
 type MercadoLivreOrderSearchResultComItens = {
   results?: {
     status: string;
