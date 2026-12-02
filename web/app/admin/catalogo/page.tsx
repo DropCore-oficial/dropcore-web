@@ -31,6 +31,7 @@ export default function AdminCatalogoPage() {
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
 
   useEffect(() => {
     async function loadOrg() {
@@ -76,7 +77,11 @@ export default function AdminCatalogoPage() {
         const data = await res.json();
         if (cancelled) return;
         if (!res.ok) {
-          setError(data?.error || "Erro ao carregar empresas.");
+          if (res.status === 403) {
+            setSemPermissao(true);
+          } else {
+            setError(data?.error || "Erro ao carregar empresas.");
+          }
           setFornecedores([]);
           return;
         }
@@ -98,6 +103,14 @@ export default function AdminCatalogoPage() {
     const params = new URLSearchParams({ fornecedor_id: fornecedor.id });
     if (estoqueBaixo) params.set("estoqueBaixo", "1");
     router.push(`/admin/produtos-fornecedor?${params.toString()}`);
+  }
+
+  if (semPermissao) {
+    return (
+      <PageLayout>
+        <Alert variant="danger">Sem permissão para essa ação.</Alert>
+      </PageLayout>
+    );
   }
 
   return (

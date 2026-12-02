@@ -52,6 +52,7 @@ export default function APagarFornecedoresPage() {
   const [truncado, setTruncado] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [confirmacao, setConfirmacao] = useState<{ titulo: string; mensagem: string; onConfirmar: () => void } | null>(
@@ -102,6 +103,7 @@ export default function APagarFornecedoresPage() {
   async function load() {
     setLoading(true);
     setError(null);
+    setSemPermissao(false);
     try {
       const { data: { session } } = await supabaseBrowser.auth.getSession();
       if (!session?.access_token) {
@@ -113,7 +115,11 @@ export default function APagarFornecedoresPage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data?.error || "Erro ao carregar.");
+        if (res.status === 403) {
+          setSemPermissao(true);
+        } else {
+          setError(data?.error || "Erro ao carregar.");
+        }
         setItems([]);
         setTotalAPagar(0);
         setCiclos([]);
@@ -139,6 +145,16 @@ export default function APagarFornecedoresPage() {
   useEffect(() => {
     load();
   }, [router]);
+
+  if (semPermissao) {
+    return (
+      <div className="dropcore-shell-6xl pt-6 pb-5 md:pb-7">
+        <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+          Sem permissão para essa ação.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="dropcore-shell-6xl space-y-5 pt-6 pb-5 md:pb-7">

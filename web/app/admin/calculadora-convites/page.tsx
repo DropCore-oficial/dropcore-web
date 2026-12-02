@@ -48,6 +48,7 @@ export default function AdminCalculadoraConvitesPage() {
   const [validadeDias, setValidadeDias] = useState("7");
   const [loading, setLoading] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [ultimoConvite, setUltimoConvite] = useState<Invite | null>(null);
   const [assinantes, setAssinantes] = useState<Assinante[]>([]);
   const [assinantesLoading, setAssinantesLoading] = useState(false);
@@ -102,7 +103,11 @@ export default function AdminCalculadoraConvitesPage() {
       const json = await apiGet<{ items?: Assinante[] }>("/api/org/calculadora/assinantes");
       setAssinantes(Array.isArray(json.items) ? json.items : []);
     } catch (e: unknown) {
-      setAssinantesErro(e instanceof Error ? e.message : "Erro inesperado ao carregar assinantes.");
+      if (e instanceof Error && e.message === "Sem permissão.") {
+        setSemPermissao(true);
+      } else {
+        setAssinantesErro(e instanceof Error ? e.message : "Erro inesperado ao carregar assinantes.");
+      }
     } finally {
       setAssinantesLoading(false);
     }
@@ -182,6 +187,18 @@ export default function AdminCalculadoraConvitesPage() {
         setCopiarErro("Não foi possível copiar. Selecione o link acima manualmente.");
       }
     }
+  }
+
+  if (semPermissao) {
+    return (
+      <div className="bg-[var(--background)] text-[var(--foreground)] app-bg">
+        <main className="dropcore-shell-6xl pt-6 pb-5 md:pb-7">
+          <div className={cn(DANGER_PREMIUM_SHELL, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+            Sem permissão para essa ação.
+          </div>
+        </main>
+      </div>
+    );
   }
 
   return (

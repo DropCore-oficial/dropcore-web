@@ -93,6 +93,7 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
   const [orgId, setOrgId] = useState<string | null>(null);
   const [orgLoading, setOrgLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [detail, setDetail] = useState<SellerComMov | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [modal, setModal] = useState<"credit" | "edit" | "planoCiclo" | "vincularCd" | null>(null);
@@ -183,6 +184,8 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
         setDetail(data);
         setEditFornecedorLiberado(Boolean(data.fornecedor_desvinculo_liberado));
         setEditConfirmarTrocaAntesPrazo(false);
+      } else if (res.status === 403) {
+        setSemPermissao(true);
       }
       setDetailLoading(false);
     })();
@@ -541,6 +544,16 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
     );
   }
   if (!orgId) return null;
+
+  if (semPermissao) {
+    return (
+      <PageLayout maxWidth="md">
+        <div className={cn("rounded-xl px-4 py-3 text-sm", DANGER_PREMIUM_SHELL, DANGER_PREMIUM_TEXT_PRIMARY)}>
+          Sem permissão para essa ação.
+        </div>
+      </PageLayout>
+    );
+  }
 
   return (
     <PageLayout maxWidth="md">

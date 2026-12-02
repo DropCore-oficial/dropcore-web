@@ -90,6 +90,7 @@ export default function AdminAlteracoesProdutosPage() {
   const [list, setList] = useState<Alteracao[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [actingId, setActingId] = useState<string | null>(null);
   /** Em massa: qual operação está em execução (evita mostrar «Rejeitando» durante aprovações). */
   const [bulkAction, setBulkAction] = useState<null | "approve" | "reject">(null);
@@ -132,6 +133,7 @@ export default function AdminAlteracoesProdutosPage() {
   async function load() {
     setLoading(true);
     setError(null);
+    setSemPermissao(false);
     try {
       const { data: { session } } = await supabaseBrowser.auth.getSession();
       if (!session?.access_token) {
@@ -142,7 +144,10 @@ export default function AdminAlteracoesProdutosPage() {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Erro ao carregar");
+      if (!res.ok) {
+        if (res.status === 403) { setSemPermissao(true); setList([]); return; }
+        throw new Error(data?.error || "Erro ao carregar");
+      }
       setList(Array.isArray(data) ? data : []);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Erro");
@@ -289,6 +294,18 @@ export default function AdminAlteracoesProdutosPage() {
     } finally {
       setActingId(null);
     }
+  }
+
+  if (semPermissao) {
+    return (
+      <div className="bg-[var(--background)] text-[var(--foreground)] app-bg">
+        <div className="dropcore-shell-6xl pt-6 pb-5 md:pb-7">
+          <div className={cn(DANGER_PREMIUM_SHELL, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+            Sem permissão para essa ação.
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

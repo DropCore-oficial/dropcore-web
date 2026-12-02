@@ -63,6 +63,7 @@ export default function AdminAuditoriaPage() {
   const [rows, setRows] = useState<LogRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [actor, setActor] = useState("");
   const [action, setAction] = useState("");
   const [from, setFrom] = useState("");
@@ -71,6 +72,7 @@ export default function AdminAuditoriaPage() {
   async function load() {
     setLoading(true);
     setError(null);
+    setSemPermissao(false);
     try {
       const { data: { session } } = await supabaseBrowser.auth.getSession();
       if (!session?.access_token) {
@@ -87,7 +89,11 @@ export default function AdminAuditoriaPage() {
         cache: "no-store",
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Erro ao carregar auditoria.");
+      if (!res.ok) {
+        if (res.status === 403) { setSemPermissao(true); } else { setError(data?.error || "Erro ao carregar auditoria."); }
+        setRows([]);
+        return;
+      }
       setRows(Array.isArray(data) ? data : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro");
@@ -103,6 +109,16 @@ export default function AdminAuditoriaPage() {
   }, []);
 
   const actionOptions = Array.from(new Set(rows.map((r) => r.action))).sort();
+
+  if (semPermissao) {
+    return (
+      <div className="dropcore-shell-6xl py-4 sm:py-6 pb-5 md:pb-7">
+        <div className={`${DANGER_PREMIUM_SHELL} px-4 py-3 text-sm ${DANGER_PREMIUM_TEXT_PRIMARY}`} role="alert">
+          Sem permissão para essa ação.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="dropcore-shell-6xl py-4 sm:py-6 pb-5 md:pb-7">

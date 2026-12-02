@@ -6,8 +6,10 @@ import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { cn } from "@/lib/utils";
 import {
+  DANGER_PREMIUM_SURFACE,
   DANGER_PREMIUM_SURFACE_TRANSPARENT,
   DANGER_PREMIUM_TEXT_BODY,
+  DANGER_PREMIUM_TEXT_PRIMARY,
   SUCCESS_PREMIUM_SURFACE_TRANSPARENT,
   SUCCESS_PREMIUM_TEXT_BODY,
 } from "@/lib/semanticPremium";
@@ -140,6 +142,7 @@ export default function AdminMlSyncPage() {
   const [falhas, setFalhas] = useState<FalhaResumo[] | null>(null);
   const [log, setLog] = useState<LogEntrada[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [atualizandoEm, setAtualizandoEm] = useState<Date | null>(null);
 
   const carregar = useCallback(async () => {
@@ -152,7 +155,10 @@ export default function AdminMlSyncPage() {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Erro ao carregar sincronização com o ML.");
+      if (!res.ok) {
+        if (res.status === 403) { setSemPermissao(true); return; }
+        throw new Error(json.error || "Erro ao carregar sincronização com o ML.");
+      }
       setFalhas(json.falhas ?? []);
       setLog(json.log ?? []);
       setError(null);
@@ -168,7 +174,17 @@ export default function AdminMlSyncPage() {
     return () => clearInterval(id);
   }, [carregar]);
 
-  const loading = falhas === null && log === null && !error;
+  const loading = falhas === null && log === null && !error && !semPermissao;
+
+  if (semPermissao) {
+    return (
+      <div className="dropcore-shell-6xl py-4 sm:py-6 pb-5 md:pb-7">
+        <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+          Sem permissão para essa ação.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="dropcore-shell-6xl py-4 sm:py-6 pb-5 md:pb-7">

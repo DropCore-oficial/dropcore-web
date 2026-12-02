@@ -8,7 +8,7 @@ import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { toTitleCase } from "@/lib/formatText";
 import { sellerCadastroPendente } from "@/lib/sellerDocumento";
 import { AMBER_PREMIUM_LINK } from "@/lib/amberPremium";
-import { DANGER_PREMIUM_TEXT_SOFT } from "@/lib/semanticPremium";
+import { DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, DANGER_PREMIUM_TEXT_SOFT } from "@/lib/semanticPremium";
 import { cn } from "@/lib/utils";
 
 type Seller = {
@@ -56,6 +56,7 @@ export default function AdminSellersPage() {
   const [sellers, setSellers] = useState<Seller[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [q, setQ] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -90,6 +91,7 @@ export default function AdminSellersPage() {
     (async () => {
       setListLoading(true);
       setError(null);
+      setSemPermissao(false);
       try {
         const { data: { session } } = await supabaseBrowser.auth.getSession();
         if (!session?.access_token || cancelled) return;
@@ -103,7 +105,11 @@ export default function AdminSellersPage() {
         });
         const data = await res.json();
         if (cancelled) return;
-        if (!res.ok) throw new Error(data?.error || "Erro ao carregar");
+        if (!res.ok) {
+          if (res.status === 403) { setSemPermissao(true); } else { setError(data?.error || "Erro ao carregar"); }
+          setSellers([]);
+          return;
+        }
         setSellers(Array.isArray(data?.items) ? data.items : []);
         setTotalSellers(typeof data?.total_count === "number" ? data.total_count : 0);
       } catch (e: unknown) {
@@ -161,6 +167,16 @@ export default function AdminSellersPage() {
     );
   }
   if (!orgId) return null;
+
+  if (semPermissao) {
+    return (
+      <PageLayout maxWidth="lg">
+        <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+          Sem permissão para essa ação.
+        </div>
+      </PageLayout>
+    );
+  }
 
   return (
     <PageLayout maxWidth="lg">

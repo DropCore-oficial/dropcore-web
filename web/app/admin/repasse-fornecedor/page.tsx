@@ -71,6 +71,7 @@ export default function RepasseFornecedorPage() {
   const [loading, setLoading] = useState(false);
   const [closing, setClosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [cicloBuscado, setCicloBuscado] = useState<string | null>(null);
   const [futureCycles, setFutureCycles] = useState<FutureCyclePreview[]>([]);
@@ -85,6 +86,7 @@ export default function RepasseFornecedorPage() {
   async function loadPreview(cicloStr: string) {
     setLoading(true);
     setError(null);
+    setSemPermissao(false);
     setMessage(null);
     setPreview(null);
     setCicloBuscado(cicloStr);
@@ -96,7 +98,10 @@ export default function RepasseFornecedorPage() {
         { headers: { Authorization: `Bearer ${session.access_token}` } }
       );
       const data = await res.json();
-      if (!res.ok) { setError(data?.error || "Erro ao carregar."); return; }
+      if (!res.ok) {
+        if (res.status === 403) { setSemPermissao(true); } else { setError(data?.error || "Erro ao carregar."); }
+        return;
+      }
       setPreview(data);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro");
@@ -220,6 +225,18 @@ export default function RepasseFornecedorPage() {
   function selectCiclo(val: string) {
     setCiclo(val);
     loadPreview(val);
+  }
+
+  if (semPermissao) {
+    return (
+      <div className="bg-[var(--background)] text-[var(--foreground)] app-bg pt-4 sm:pt-6 pb-10 md:pb-12">
+        <div className="dropcore-shell-6xl">
+          <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+            Sem permissão para essa ação.
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (

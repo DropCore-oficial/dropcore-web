@@ -64,6 +64,7 @@ export default function AdminGestoresIaConvitesPage() {
   const [assinantes, setAssinantes] = useState<Assinante[]>([]);
   const [assinantesLoading, setAssinantesLoading] = useState(false);
   const [assinantesErro, setAssinantesErro] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [excluirConfirmar, setExcluirConfirmar] = useState<{ userId: string; label: string } | null>(null);
   const [apagarLoginModal, setApagarLoginModal] = useState<{ userId: string; emailHint: string } | null>(null);
   const [apagarLoginEmail, setApagarLoginEmail] = useState("");
@@ -121,7 +122,11 @@ export default function AdminGestoresIaConvitesPage() {
       });
       setAssinantes(items);
     } catch (e: unknown) {
-      setAssinantesErro(e instanceof Error ? e.message : "Erro inesperado ao carregar assinantes.");
+      if (e instanceof Error && e.message === "Sem permissão.") {
+        setSemPermissao(true);
+      } else {
+        setAssinantesErro(e instanceof Error ? e.message : "Erro inesperado ao carregar assinantes.");
+      }
     } finally {
       setAssinantesLoading(false);
     }
@@ -432,6 +437,18 @@ export default function AdminGestoresIaConvitesPage() {
     invDescontoTipo === "cheio"
       ? VALOR_GESTORES_IA_AVULSO_MENSAL
       : calcularValorMensalGestoresIaAvulso(invDescontoTipo, Number(invDescontoValorInput.replace(",", ".")) || null);
+
+  if (semPermissao) {
+    return (
+      <div className="bg-[var(--background)] text-[var(--foreground)] app-bg">
+        <main className="dropcore-shell-6xl pt-6 pb-5 md:pb-7">
+          <div className={cn(DANGER_PREMIUM_SHELL, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+            Sem permissão para essa ação.
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-[var(--background)] text-[var(--foreground)] app-bg">

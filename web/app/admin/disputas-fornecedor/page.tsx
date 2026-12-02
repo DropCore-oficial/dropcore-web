@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { cn } from "@/lib/utils";
-import { DANGER_PREMIUM_SURFACE_TRANSPARENT, DANGER_PREMIUM_TEXT_BODY } from "@/lib/semanticPremium";
+import {
+  DANGER_PREMIUM_SURFACE,
+  DANGER_PREMIUM_SURFACE_TRANSPARENT,
+  DANGER_PREMIUM_TEXT_BODY,
+  DANGER_PREMIUM_TEXT_PRIMARY,
+} from "@/lib/semanticPremium";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { mlItemPermalink } from "@/lib/mercadoLivreApiClient";
 
@@ -227,9 +232,11 @@ export default function AdminDisputasFornecedorPage() {
   const [casos, setCasos] = useState<Caso[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
 
   async function carregar() {
     setLoading(true);
+    setSemPermissao(false);
     const {
       data: { session },
     } = await supabaseBrowser.auth.getSession();
@@ -244,7 +251,7 @@ export default function AdminDisputasFornecedorPage() {
     });
     const json = (await res.json().catch(() => ({}))) as { casos?: Caso[]; error?: string };
     if (!res.ok) {
-      setError(json.error ?? "Erro ao carregar disputas.");
+      if (res.status === 403) { setSemPermissao(true); } else { setError(json.error ?? "Erro ao carregar disputas."); }
       setLoading(false);
       return;
     }
@@ -259,6 +266,16 @@ export default function AdminDisputasFornecedorPage() {
 
   const pendentes = casos.filter((c) => c.status !== "decidido");
   const decididos = casos.filter((c) => c.status === "decidido");
+
+  if (semPermissao) {
+    return (
+      <div className="dropcore-shell-6xl py-4 sm:py-6 pb-5 md:pb-7">
+        <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+          Sem permissão para essa ação.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="dropcore-shell-6xl py-4 sm:py-6 pb-5 md:pb-7">

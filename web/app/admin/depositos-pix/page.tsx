@@ -4,6 +4,8 @@ import { useEffect, useState, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
+import { DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY } from "@/lib/semanticPremium";
+import { cn } from "@/lib/utils";
 
 type Deposito = {
   id: string;
@@ -43,18 +45,24 @@ export default function AdminDepositosPixPage() {
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [cancelingId, setCancelingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
 
   async function load() {
     const { data: { session } } = await supabaseBrowser.auth.getSession();
     if (!session?.access_token) return;
     setLoading(true);
     setError(null);
+    setSemPermissao(false);
     try {
       const res = await fetch(`/api/org/sellers/depositos-pix?status=${filter}`, {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Erro ao carregar");
+      if (!res.ok) {
+        if (res.status === 403) { setSemPermissao(true); } else { setError(data?.error || "Erro ao carregar"); }
+        setList([]);
+        return;
+      }
       setList(Array.isArray(data) ? data : []);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Erro");
@@ -131,6 +139,16 @@ export default function AdminDepositosPixPage() {
     } finally {
       setCancelingId(null);
     }
+  }
+
+  if (semPermissao) {
+    return (
+      <div className="dropcore-shell-6xl pt-6 pb-5 md:pb-7">
+        <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+          Sem permissão para essa ação.
+        </div>
+      </div>
+    );
   }
 
   return (

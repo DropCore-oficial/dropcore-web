@@ -6,6 +6,8 @@ import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { isPortalTrialAtivo } from "@/lib/portalTrial";
 import { MODAL_OVERLAY_CLASS, MODAL_PANEL_CLASS, MODAL_PANEL_BODY_CLASS } from "@/lib/modalOverlay";
 import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
+import { DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY } from "@/lib/semanticPremium";
+import { cn } from "@/lib/utils";
 
 type Mensalidade = {
   id: string;
@@ -178,6 +180,7 @@ export default function MensalidadesPage() {
   const [loading, setLoading] = useState(true);
   const [gerando, setGerando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [ciclo, setCiclo] = useState("");
   const [tipoFilter, setTipoFilter] = useState("");
@@ -208,6 +211,7 @@ export default function MensalidadesPage() {
   async function load() {
     setLoading(true);
     setError(null);
+    setSemPermissao(false);
     try {
       const { data: { session } } = await supabaseBrowser.auth.getSession();
       if (!session?.access_token) {
@@ -222,7 +226,11 @@ export default function MensalidadesPage() {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || "Erro");
+      if (!res.ok) {
+        if (res.status === 403) { setSemPermissao(true); } else { setError(data?.error || "Erro"); }
+        setRows([]);
+        return;
+      }
       setRows(Array.isArray(data) ? data : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erro");
@@ -658,6 +666,16 @@ export default function MensalidadesPage() {
   const selectedTrialEntidade = listaTrialAtual.find((e) => e.id === trialEntidadeId);
   const temTrialAtivoPortal =
     !!selectedTrialEntidade && isPortalTrialAtivo(selectedTrialEntidade.trial_valido_ate);
+
+  if (semPermissao) {
+    return (
+      <div className="dropcore-shell-6xl pt-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] md:pb-12">
+        <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+          Sem permissão para essa ação.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="dropcore-shell-6xl space-y-5 pt-6 pb-[max(2.5rem,env(safe-area-inset-bottom))] md:pb-12">

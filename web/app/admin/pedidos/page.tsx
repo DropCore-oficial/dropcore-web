@@ -206,6 +206,7 @@ export default function PedidosPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const abasDrag = useDragScroll<HTMLDivElement>();
@@ -291,6 +292,7 @@ export default function PedidosPage() {
   async function load() {
     setLoading(true);
     setError(null);
+    setSemPermissao(false);
     try {
       const { data: { session } } = await supabaseBrowser.auth.getSession();
       if (!session?.access_token) {
@@ -314,6 +316,11 @@ export default function PedidosPage() {
       ]);
       const pedJson = await pedRes.json();
       if (!pedRes.ok) {
+        if (pedRes.status === 403) {
+          setSemPermissao(true);
+        } else {
+          setError(pedJson?.error || "Erro ao carregar pedidos.");
+        }
         setLoading(false);
         return;
       }
@@ -722,6 +729,16 @@ export default function PedidosPage() {
     return (
       <div className="dropcore-shell-6xl pt-6 pb-10 md:pb-12">
         <p className="text-sm text-[var(--muted)]">Carregando...</p>
+      </div>
+    );
+  }
+
+  if (semPermissao) {
+    return (
+      <div className="dropcore-shell-6xl pt-6 pb-10 md:pb-12">
+        <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+          Sem permissão para essa ação.
+        </div>
       </div>
     );
   }

@@ -61,10 +61,12 @@ export default function RelatorioEntradaSaidaPage() {
   const [data, setData] = useState<ReportData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
 
   async function load() {
     setLoading(true);
     setError(null);
+    setSemPermissao(false);
     setData(null);
     try {
       const { data: { session } } = await supabaseBrowser.auth.getSession();
@@ -78,7 +80,11 @@ export default function RelatorioEntradaSaidaPage() {
       );
       const json = await res.json();
       if (!res.ok) {
-        setError(json?.error || "Erro ao carregar.");
+        if (res.status === 403) {
+          setSemPermissao(true);
+        } else {
+          setError(json?.error || "Erro ao carregar.");
+        }
         return;
       }
       setData(json);
@@ -92,6 +98,16 @@ export default function RelatorioEntradaSaidaPage() {
   useEffect(() => {
     if (de && ate) load();
   }, [de, ate]);
+
+  if (semPermissao) {
+    return (
+      <div className="dropcore-shell-6xl pt-6 pb-5 md:pb-7">
+        <div className={cn(DANGER_PREMIUM_SURFACE, DANGER_PREMIUM_TEXT_PRIMARY, "rounded-xl px-4 py-3 text-sm")}>
+          Sem permissão para essa ação.
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="dropcore-shell-6xl space-y-5 pt-6 pb-5 md:pb-7">

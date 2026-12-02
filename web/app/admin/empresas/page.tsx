@@ -41,6 +41,7 @@ export default function AdminEmpresasPage() {
   const [empresas, setEmpresas] = useState<Fornecedor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [semPermissao, setSemPermissao] = useState(false);
   const [invitingId, setInvitingId] = useState<string | null>(null);
   const [inviteLink, setInviteLink] = useState<{ nome: string; link: string; portal_trial_dias?: number } | null>(null);
   const [fornecedorConviteTrialDias, setFornecedorConviteTrialDias] = useState(7);
@@ -95,7 +96,11 @@ export default function AdminEmpresasPage() {
         const data = await res.json();
         if (cancelled) return;
         if (!res.ok) {
-          setError(data?.error || "Erro ao carregar empresas.");
+          if (res.status === 403) {
+            setSemPermissao(true);
+          } else {
+            setError(data?.error || "Erro ao carregar empresas.");
+          }
           setEmpresas([]);
           return;
         }
@@ -245,6 +250,14 @@ export default function AdminEmpresasPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  if (semPermissao) {
+    return (
+      <PageLayout maxWidth="lg">
+        <Alert variant="danger">Sem permissão para essa ação.</Alert>
+      </PageLayout>
+    );
   }
 
   return (
