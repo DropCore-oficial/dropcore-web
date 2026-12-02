@@ -36,6 +36,7 @@ function setupMocks(opts: {
   fornecedores?: Row[];
   inadimplentes?: Row[];
   cicloAtual?: Row[];
+  historico?: Row[];
   vinculosCd?: Row[];
   upsertSpy: (rows: Row[], options?: unknown) => void;
 }) {
@@ -54,7 +55,15 @@ function setupMocks(opts: {
               return selBuilder;
             },
             then: (resolve: (v: { data: unknown; error: unknown }) => void) => {
-              const data = filters.status === "inadimplente" ? opts.inadimplentes ?? [] : opts.cicloAtual ?? [];
+              // 3 queries distintas na função real: status=inadimplente (qualquer ciclo),
+              // ciclo=mês corrente (qualquer status) e nenhum filtro extra (histórico — todas
+              // as linhas já geradas, qualquer ciclo/status). Diferencia pelas chaves de `.eq()`
+              // vistas, não só por valor, senão a query de histórico (sem filtro extra) cairia
+              // no mesmo balde da de ciclo atual.
+              let data: unknown;
+              if (filters.status === "inadimplente") data = opts.inadimplentes ?? [];
+              else if ("ciclo" in filters) data = opts.cicloAtual ?? [];
+              else data = opts.historico ?? opts.cicloAtual ?? [];
               resolve({ data, error: null });
             },
           };
@@ -88,6 +97,9 @@ function sellerBase(overrides: Row): Row {
 }
 
 const CICLO_FUTURO = "2099-01";
+// Ciclo garantidamente no passado em relação a `hojeYmdSaoPaulo()` (data real) — usado pra
+// forçar `vencimento_em < hoje` nos testes da trava de "primeira cobrança vs. reativação".
+const CICLO_PASSADO = "2020-06";
 
 beforeEach(() => {
   fromMock.mockReset();
@@ -108,6 +120,101 @@ describe("gerarMensalidadesParaOrgCiclo — ciclo mensal (regressão)", () => {
       [expect.objectContaining({ entidade_id: "seller-1", valor: 97.9 })],
       expect.anything()
     );
+  });
+});
+
+describe("gerarMensalidadesParaOrgCiclo — primeira cobrança vs. reativação de dívida (vencimento já passado no mês)", () => {
+  it("seller SEM histórico (nunca teve mensalidade) gera mesmo com vencimento já passado no ciclo", async () => {
+    const upsertSpy = vi.fn();
+    setupMocks({
+      sellers: [sellerBase({ id: "seller-novo", plano: "Starter", mensalidade_dia_vencimento: 1 })],
+      historico: [],
+      upsertSpy,
+    });
+
+    const result = await gerarMensalidadesParaOrgCiclo("org-1", CICLO_PASSADO);
+
+    expect(result.ok).toBe(true);
+    expect(upsertSpy).toHaveBeenCalledWith(
+      [expect.objectContaining({ entidade_id: "seller-novo", valor: 97.9 })],
+      expect.anything()
+    );
+  });
+
+  it("seller COM histórico (reativação de dívida antiga) continua pulando o ciclo com vencimento já passado", async () => {
+    const upsertSpy = vi.fn();
+    setupMocks({
+      sellers: [sellerBase({ id: "seller-antigo", plano: "Starter", mensalidade_dia_vencimento: 1 })],
+      historico: [{ tipo: "seller", entidade_id: "seller-antigo" }],
+      upsertSpy,
+    });
+
+    const result = await gerarMensalidadesParaOrgCiclo("org-1", CICLO_PASSADO);
+
+    expect(result.ok).toBe(true);
+    expect(result.geradas).toBe(0);
+    expect(upsertSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("gerarMensalidadesParaOrgCiclo — teste grátis do portal", () => {
+  function ymd(d: Date): string {
+    return d.toISOString().slice(0, 10);
+  }
+  function cicloDe(d: Date): string {
+    return d.toISOString().slice(0, 7);
+  }
+
+  it("teste ativo terminando NESTE mês: gera já, com vencimento = data do fim do teste", async () => {
+    const agora = new Date();
+    const fimTeste = new Date(agora.getTime() + 2 * 60 * 60 * 1000); // daqui a 2h, mesmo dia
+    const cicloAtual = cicloDe(agora);
+    const upsertSpy = vi.fn();
+    setupMocks({
+      sellers: [
+        sellerBase({
+          id: "seller-trial",
+          plano: "Starter",
+          mensalidade_dia_vencimento: 1,
+          trial_valido_ate: fimTeste.toISOString(),
+        }),
+      ],
+      historico: [],
+      upsertSpy,
+    });
+
+    const result = await gerarMensalidadesParaOrgCiclo("org-1", cicloAtual);
+
+    expect(result.ok).toBe(true);
+    expect(upsertSpy).toHaveBeenCalledWith(
+      [expect.objectContaining({ entidade_id: "seller-trial", vencimento_em: ymd(fimTeste) })],
+      expect.anything()
+    );
+  });
+
+  it("teste ativo terminando em mês FUTURO: não gera ainda, espera o mês certo", async () => {
+    const agora = new Date();
+    const fimTeste = new Date(agora.getTime() + 400 * 24 * 60 * 60 * 1000); // bem lá na frente, outro mês
+    const cicloAtual = cicloDe(agora);
+    const upsertSpy = vi.fn();
+    setupMocks({
+      sellers: [
+        sellerBase({
+          id: "seller-trial-longo",
+          plano: "Starter",
+          mensalidade_dia_vencimento: 1,
+          trial_valido_ate: fimTeste.toISOString(),
+        }),
+      ],
+      historico: [],
+      upsertSpy,
+    });
+
+    const result = await gerarMensalidadesParaOrgCiclo("org-1", cicloAtual);
+
+    expect(result.ok).toBe(true);
+    expect(result.geradas).toBe(0);
+    expect(upsertSpy).not.toHaveBeenCalled();
   });
 });
 

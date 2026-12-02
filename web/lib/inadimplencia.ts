@@ -5,10 +5,12 @@
  * exceto quem ainda está em teste grátis do portal (trial_valido_ate > agora):
  * nesse caso não há cobrança efetiva — não marca inadimplente nem bloqueia pedidos.
  *
- * Enquanto o trial está ativo, qualquer mensalidade pendente/inadimplente da entidade
- * (inclusive dívida anterior à concessão do trial) vira `cancelado` — mês grátis nunca
- * vira cobrança quando o trial acabar. Quando o trial expira de verdade e nenhum novo
- * trial é concedido, os ciclos seguintes voltam a cobrar normalmente.
+ * Decisão 2026-12-02: não existe mais cancelamento automático de mensalidade de quem está
+ * em trial. A única linha que `gerarMensalidadesParaOrgCiclo` (lib/gerarMensalidadesCicloOrg.ts)
+ * cria durante um trial ativo é intencional — nasce com vencimento = data exata do fim do
+ * teste, no mês em que o teste termina — e não deve ser cancelada; ela só vira `inadimplente`
+ * de verdade depois que o trial realmente acabar e o vencimento passar, via `marcarInadimplentes`
+ * abaixo (que já exclui quem ainda está em trial ativo).
  */
 
 import { isPortalTrialAtivo } from "@/lib/portalTrial";
@@ -33,46 +35,6 @@ async function entidadesComTrialAtivo(
     forn: new Set((fornTrial ?? []).map((r: { id: string }) => r.id)),
     sell: new Set((sellTrial ?? []).map((r: { id: string }) => r.id)),
   };
-}
-
-/**
- * Cancela mensalidades pendentes/inadimplentes de entidades com trial de portal ativo —
- * mês grátis não pode virar cobrança quando o trial acabar. Cobre tanto a linha do ciclo
- * corrente (ainda `pendente`) quanto dívida antiga (`inadimplente`) que existia antes do
- * trial ser concedido: se a entidade está em trial ativo agora, ela não deve pagar por
- * nenhum desses ciclos.
- */
-export async function cancelarMensalidadesDuranteTrial(
-  supabase: SupabaseClient,
-  orgId: string
-): Promise<number> {
-  const { forn, sell } = await entidadesComTrialAtivo(supabase, orgId);
-  let n = 0;
-  if (forn.size > 0) {
-    const { data, error } = await supabase
-      .from("financial_mensalidades")
-      .update({ status: "cancelado" })
-      .eq("org_id", orgId)
-      .eq("tipo", "fornecedor")
-      .in("status", ["pendente", "inadimplente"])
-      .in("entidade_id", [...forn])
-      .select("id");
-    if (error) console.error("[inadimplencia] cancelar forn (trial):", error.message);
-    else n += data?.length ?? 0;
-  }
-  if (sell.size > 0) {
-    const { data, error } = await supabase
-      .from("financial_mensalidades")
-      .update({ status: "cancelado" })
-      .eq("org_id", orgId)
-      .eq("tipo", "seller")
-      .in("status", ["pendente", "inadimplente"])
-      .in("entidade_id", [...sell])
-      .select("id");
-    if (error) console.error("[inadimplencia] cancelar sell (trial):", error.message);
-    else n += data?.length ?? 0;
-  }
-  return n;
 }
 
 export type MensalidadeMarcadaInadimplente = {

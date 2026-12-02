@@ -12,6 +12,17 @@ import {
 const VALOR_DEFAULT_SELLER = 97.9;
 const VALOR_DEFAULT_FORNECEDOR = 97.9;
 
+/**
+ * Se `trialValidoAte` ainda está no futuro, devolve o `YYYY-MM-DD` (fuso São Paulo) em que o
+ * teste termina. `null` se não há trial ativo.
+ */
+function fimDoTesteAtivoYmd(trialValidoAte: string | null | undefined): string | null {
+  if (!isPortalTrialAtivo(trialValidoAte)) return null;
+  const d = new Date(trialValidoAte as string);
+  if (Number.isNaN(d.getTime())) return null;
+  return hojeYmdSaoPaulo(d);
+}
+
 export type GerarMensalidadesCicloResult =
   | { ok: true; ciclo: string; geradas: number; message?: string }
   | { ok: false; ciclo: string; geradas: 0; error: string };
@@ -24,11 +35,25 @@ export type GerarMensalidadesCicloResult =
  * ciclo novo — a entidade fica bloqueada sem acumular mais cobrança enquanto não regulariza.
  * Quando a dívida antiga é quitada no meio do mês, não retroage o ciclo corrente se o
  * vencimento dele já passou (evita nascer uma cobrança já vencida na hora); nesse caso o
- * próximo ciclo só nasce no mês seguinte, com vencimento no futuro.
+ * próximo ciclo só nasce no mês seguinte, com vencimento no futuro. Essa trava só vale pra
+ * quem **já teve mensalidade antes** (reativação de dívida) — achado real 2026-12-02: ela
+ * também pegava seller/fornecedor no primeiro ciclo de vida (recém-criado ou saindo do teste
+ * grátis), sumindo com a primeira cobrança pra sempre (nunca tinha `jaTemCicloSeller` nem
+ * histórico, então qualquer cron rodando um dia depois do dia-âncora do mês pulava ele). Pra
+ * quem nunca teve nenhuma linha em `financial_mensalidades`, a primeira cobrança sempre nasce
+ * no ciclo corrente, mesmo com vencimento já passado dentro do mês.
  *
- * Quem está em teste grátis do portal (trial_valido_ate no futuro) também não ganha ciclo
- * novo — sem isso, o cron criaria uma linha por mês só pra `cancelarMensalidadesDuranteTrial`
- * cancelar em seguida, poluindo o histórico com uma linha "Cancelado" repetida todo mês.
+ * Quem está em teste grátis do portal (trial_valido_ate no futuro) só ganha mensalidade
+ * quando o **mês** em que o teste termina bate com o ciclo sendo gerado agora — aí a linha já
+ * nasce `pendente`, com vencimento = data exata do fim do teste (nunca antes do teste acabar).
+ * Decisão 2026-12-02 (Sr Stark): antes disso não gerava nada nenhuma até o teste acabar — a
+ * mensalidade ficava invisível na tela até o mês seguinte, mesmo sendo a primeira cobrança de
+ * verdade de um seller novo. Se o teste termina num mês ainda mais à frente, continua esperando
+ * (não adianta gerar hoje — só quando esse mês específico estiver rodando). Antigamente existia
+ * `cancelarMensalidadesDuranteTrial` cancelando qualquer linha de quem estivesse em trial — não
+ * existe mais: a única linha que nasce durante o trial agora é essa, intencional, e não deve
+ * ser cancelada. `marcarInadimplentes`/`isInadimplente` (lib/inadimplencia.ts) já excluem quem
+ * ainda está em trial ativo, então essa linha não vira "inadimplente" antes da hora.
  */
 export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM: string): Promise<GerarMensalidadesCicloResult> {
   const cicloStr = cicloYYYY_MM.trim().slice(0, 7);
@@ -38,7 +63,7 @@ export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM:
   const primeiroDia = cicloStr + "-01";
   const hoje = hojeYmdSaoPaulo();
 
-  const [{ data: planos }, sellersRes, fornRes, inadRes, cicloAtualRes, vinculosCdRes] = await Promise.all([
+  const [{ data: planos }, sellersRes, fornRes, inadRes, cicloAtualRes, vinculosCdRes, historicoRes] = await Promise.all([
     supabaseAdmin.from("financial_planos").select("plano, valor_seller, valor_fornecedor"),
     supabaseAdmin
       .from("sellers")
@@ -55,6 +80,7 @@ export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM:
       .select("seller_id, vinculado_em, cortesia, cortesia_ate")
       .eq("org_id", orgId)
       .is("desvinculado_em", null),
+    supabaseAdmin.from("financial_mensalidades").select("tipo, entidade_id").eq("org_id", orgId),
   ]);
   const planosMap = new Map((planos ?? []).map((p) => [p.plano, p]));
 
@@ -87,6 +113,15 @@ export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM:
   const jaTemCicloForn = new Set(
     (cicloAtualRes.data ?? []).filter((r) => r.tipo === "fornecedor").map((r) => r.entidade_id)
   );
+  // Teve mensalidade ALGUMA VEZ (qualquer ciclo, qualquer status) — distingue "reativação de
+  // dívida antiga" (trava do vencimento_em<hoje faz sentido) de "primeira cobrança da vida"
+  // (não faz sentido travar, não existe "retroagir" pra quem nunca teve nada).
+  const temHistoricoSeller = new Set(
+    (historicoRes.data ?? []).filter((r) => r.tipo === "seller").map((r) => r.entidade_id)
+  );
+  const temHistoricoForn = new Set(
+    (historicoRes.data ?? []).filter((r) => r.tipo === "fornecedor").map((r) => r.entidade_id)
+  );
   // Status da mensalidade já existente neste ciclo, por entidade — achado real 2026-10-12:
   // reexecutar "Gerar mensalidades" fazia upsert incondicional e sobrescrevia o `valor` de
   // mensalidade já PAGA (ex.: seller mudou de plano no meio do mês), mentindo um valor que
@@ -105,7 +140,12 @@ export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM:
   for (const s of sellers) {
     if (inadSellerIds.has(s.id)) continue;
     if (jaTemCicloSeller.has(s.id) && !MUTAVEL.has(statusCicloSeller.get(s.id) ?? "")) continue;
-    if (isPortalTrialAtivo((s as { trial_valido_ate?: string | null }).trial_valido_ate)) continue;
+    const sellerTrialAte = (s as { trial_valido_ate?: string | null }).trial_valido_ate;
+    const fimTesteYmd = fimDoTesteAtivoYmd(sellerTrialAte);
+    // Teste ativo mas termina num mês diferente do ciclo sendo gerado agora — espera o mês
+    // certo (ver comentário da função). Teste ativo terminando ESTE mês: não pula, segue pra
+    // gerar com vencimento = fimTesteYmd (código mais abaixo).
+    if (fimTesteYmd && fimTesteYmd.slice(0, 7) !== cicloStr) continue;
     // Carência do ciclo semestral/anual (admin define em /admin/sellers) — nenhum seller em
     // ciclo "mensal" (padrão/legado) é afetado, carencia_fim fica sempre null pra eles.
     const planoCiclo = (s as { plano_ciclo?: string | null }).plano_ciclo ?? "mensal";
@@ -143,8 +183,10 @@ export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM:
     const valor = valorTravado != null ? Number(valorTravado) : valorPlanoFinal + addonValor + cdExtraValor;
     const diaRaw = (s as { mensalidade_dia_vencimento?: number | null }).mensalidade_dia_vencimento;
     const dia = diaRaw == null ? 10 : clampMensalidadeDiaVencimento(Number(diaRaw));
-    const vencimento_em = vencimentoEmNoCiclo(primeiroDia, dia);
-    if (!jaTemCicloSeller.has(s.id) && vencimento_em < hoje) continue;
+    // Em trial terminando este mês, vencimento é a data exata do fim do teste, não o dia-âncora
+    // normal do seller — nunca cobra antes do teste acabar.
+    const vencimento_em = fimTesteYmd ?? vencimentoEmNoCiclo(primeiroDia, dia);
+    if (!fimTesteYmd && temHistoricoSeller.has(s.id) && !jaTemCicloSeller.has(s.id) && vencimento_em < hoje) continue;
     // valor_travado = 0 (Galileus/Segatto) é isenção de verdade, não "cobrança de R$0" —
     // criar a linha geraria `pendente` que o cron de inadimplência (lib/inadimplencia.ts)
     // marcaria `inadimplente` ao vencer (ele não olha o valor), bloqueando o portal de quem
@@ -162,13 +204,15 @@ export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM:
   for (const f of fornecedores) {
     if (inadFornIds.has(f.id)) continue;
     if (jaTemCicloForn.has(f.id) && !MUTAVEL.has(statusCicloForn.get(f.id) ?? "")) continue;
-    if (isPortalTrialAtivo((f as { trial_valido_ate?: string | null }).trial_valido_ate)) continue;
+    const fornTrialAte = (f as { trial_valido_ate?: string | null }).trial_valido_ate;
+    const fimTesteFornYmd = fimDoTesteAtivoYmd(fornTrialAte);
+    if (fimTesteFornYmd && fimTesteFornYmd.slice(0, 7) !== cicloStr) continue;
     const pc = planosMap.get("default");
     const valor = pc ? Number(pc.valor_fornecedor) : VALOR_DEFAULT_FORNECEDOR;
     const diaRaw = (f as { mensalidade_dia_vencimento?: number | null }).mensalidade_dia_vencimento;
     const dia = diaRaw == null ? 10 : clampMensalidadeDiaVencimento(Number(diaRaw));
-    const vencimento_em = vencimentoEmNoCiclo(primeiroDia, dia);
-    if (!jaTemCicloForn.has(f.id) && vencimento_em < hoje) continue;
+    const vencimento_em = fimTesteFornYmd ?? vencimentoEmNoCiclo(primeiroDia, dia);
+    if (!fimTesteFornYmd && temHistoricoForn.has(f.id) && !jaTemCicloForn.has(f.id) && vencimento_em < hoje) continue;
     // Decisão 2026-10-11: fornecedor não paga mais mensalidade (financial_planos.valor_fornecedor
     // zerado pra todos via plano "default"). Mesmo racional do valor_travado=0 do seller acima —
     // sem esse guard nasceria linha de R$0 que o cron de inadimplência (lib/inadimplencia.ts)

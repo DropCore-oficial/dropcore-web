@@ -1,13 +1,12 @@
 /**
  * GET/POST /api/cron/mensalidades-mes
- * Gera mensalidades do mês corrente (America/Sao_Paulo) para todas as orgs com sellers ou fornecedores,
- * marca inadimplentes e reverte linhas indevidas durante trial.
- * Agendamento: Supabase pg_cron (web/scripts/supabase-cron-jobs.sql), não Vercel Cron.
+ * Gera mensalidades do mês corrente (America/Sao_Paulo) para todas as orgs com sellers ou fornecedores
+ * e marca inadimplentes. Agendamento: Supabase pg_cron (web/scripts/supabase-cron-jobs.sql), não Vercel Cron.
  */
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { gerarMensalidadesParaOrgCiclo } from "@/lib/gerarMensalidadesCicloOrg";
-import { contarInadimplentes, marcarInadimplentes, cancelarMensalidadesDuranteTrial } from "@/lib/inadimplencia";
+import { contarInadimplentes, marcarInadimplentes } from "@/lib/inadimplencia";
 import { syncInadimplentesOrgAdminNotifications } from "@/lib/inadimplenciaOrgNotifications";
 import { enviarEmailsMensalidadeVencida, enviarEmailsMensalidadeVencendo } from "@/lib/mensalidadeVencimentoEmail";
 import { cicloMesAtualSaoPaulo } from "@/lib/mensalidadeDiaVencimento";
@@ -62,7 +61,6 @@ export async function GET(req: Request) {
     try {
       await expirarConvitesNaoAceitos(supabaseAdmin, org_id);
       await syncConvitesExpirandoOrgAdminNotifications(supabaseAdmin, org_id);
-      await cancelarMensalidadesDuranteTrial(supabaseAdmin, org_id);
       const marcados = await marcarInadimplentes(supabaseAdmin, org_id);
       if (marcados.length) await enviarEmailsMensalidadeVencida(marcados);
       await enviarEmailsMensalidadeVencendo(org_id);
