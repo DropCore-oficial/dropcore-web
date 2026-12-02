@@ -8,6 +8,7 @@ import { AdminPageHeader } from "@/components/admin/AdminPageHeader";
 import { ModalOverlay } from "@/components/ui/ModalOverlay";
 import { MODAL_PANEL_BODY_CLASS } from "@/lib/modalOverlay";
 import { CD_BAIXA_MOTIVOS, cdBaixaMotivoLabel } from "@/lib/cdBaixaMotivos";
+import { AMBER_PREMIUM_TEXT_PRIMARY } from "@/lib/amberPremium";
 import { cn } from "@/lib/utils";
 
 type Fornecedor = { id: string; nome: string };
@@ -40,9 +41,52 @@ type EstoqueSku = {
 const ABAS = [
   { key: "remessas", label: "Remessas pendentes" },
   { key: "estoque", label: "Estoque conferido" },
+  { key: "pedidos", label: "Pedidos pra despachar" },
+  { key: "devolucoes", label: "Devoluções" },
   { key: "historico", label: "Histórico" },
 ] as const;
 type Aba = (typeof ABAS)[number]["key"];
+
+type DevolucaoCd = {
+  id: string;
+  valor_fornecedor: number;
+  data_evento: string;
+  entrega_confirmada_em: string | null;
+  prazo_final: string | null;
+  contestado: boolean;
+  fornecedor_contestacao_texto: string | null;
+};
+
+type PedidoDespachoItem = {
+  sku: string;
+  quantidade: number;
+  nome_produto: string | null;
+  cor: string | null;
+  tamanho: string | null;
+};
+
+type PacotePerna = {
+  pedido_id: string;
+  fornecedor_id: string;
+  fornecedor_nome: string;
+  status: string;
+  valor_fornecedor: number;
+  valor_dropcore: number;
+  marketplace_numero: string | null;
+  etiqueta_impressa_em: string | null;
+  itens: PedidoDespachoItem[];
+};
+
+type PacoteDespacho = {
+  pack_key: string;
+  seller_nome: string;
+  criado_em: string;
+  marketplace_numero_principal: string | null;
+  etiqueta_impressa_em: string | null;
+  multi_fornecedor: boolean;
+  valor_dropcore_total: number;
+  pernas: PacotePerna[];
+};
 
 type Movimento = {
   id: string;
@@ -164,6 +208,12 @@ export default function AdminCdPage() {
         )}
         {orgId && aba === "estoque" && (
           <EstoqueConferido orgId={orgId} fornecedoresCd={fornecedoresCd} authHeaders={authHeaders} roleBase={roleBase} />
+        )}
+        {orgId && aba === "pedidos" && (
+          <PedidosDespacho orgId={orgId} fornecedoresCd={fornecedoresCd} authHeaders={authHeaders} />
+        )}
+        {orgId && aba === "devolucoes" && (
+          <DevolucoesCd orgId={orgId} fornecedoresCd={fornecedoresCd} authHeaders={authHeaders} />
         )}
         {orgId && aba === "historico" && (
           <HistoricoCd orgId={orgId} fornecedoresCd={fornecedoresCd} authHeaders={authHeaders} />
@@ -591,6 +641,631 @@ function BaixaManualModal({
         <div className="flex gap-2 pt-1">
           <Button variant="danger" onClick={registrarBaixa} disabled={saving}>
             {saving ? "Registrando..." : "Registrar baixa"}
+          </Button>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancelar</Button>
+        </div>
+      </div>
+    </ModalOverlay>
+  );
+}
+
+const PEDIDOS_SUBABAS = [
+  { key: "buffer", label: "No buffer ML" },
+  { key: "pra_enviar", label: "Pra enviar" },
+  { key: "retirada", label: "Pra postar" },
+  { key: "enviados", label: "Enviados" },
+] as const;
+type PedidosSubaba = (typeof PEDIDOS_SUBABAS)[number]["key"];
+
+const PAGE_SIZE_OPCOES = [10, 20, 50, 100] as const;
+
+function formatMoney(v: number): string {
+  return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+/**
+ * Fila única de despacho do CD — não exige escolher 1 fornecedor antes de ver qualquer coisa
+ * (achado 2026-11-30, conversa com Sr Stark: operador de armazém não pensa "qual marca é
+ * essa peça", pensa "o que eu preciso separar agora"; com mais fornecedores entrando no CD,
+ * repetir o fluxo por fornecedor não escala). A unidade da lista é o PACOTE físico (1 linha
+ * = 1 etiqueta real) — já cobre sozinho o caso de pacote com 2+ fornecedores no mesmo
+ * checkout (mesmo shipping_id no ML, nunca pode imprimir separado por fornecedor, senão sai
+ * etiqueta duplicada pro mesmo envio — caso real do seller Felipão). fornecedor vira filtro
+ * opcional, cada perna do pacote mantém o ledger financeiro dela separada.
+ */
+function PedidosDespacho({
+  orgId,
+  fornecedoresCd,
+  authHeaders,
+}: {
+  orgId: string;
+  fornecedoresCd: Fornecedor[];
+  authHeaders: () => Promise<Record<string, string>>;
+}) {
+  const [subaba, setSubaba] = useState<PedidosSubaba>("pra_enviar");
+  const [fornecedorFiltro, setFornecedorFiltro] = useState("");
+  const [pacotes, setPacotes] = useState<PacoteDespacho[]>([]);
+  const [abasCount, setAbasCount] = useState<{ buffer: number; pra_enviar: number; retirada: number; enviados: number }>({ buffer: 0, pra_enviar: 0, retirada: 0, enviados: 0 });
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [selecionados, setSelecionados] = useState<Set<string>>(() => new Set());
+  const [imprimindo, setImprimindo] = useState(false);
+  const [postandoKey, setPostandoKey] = useState<string | null>(null);
+
+  async function load() {
+    setLoading(true);
+    setError(null);
+    try {
+      const headers = await authHeaders();
+      const qs = new URLSearchParams({ orgId, status: subaba, limit: String(pageSize), page: String(page) });
+      if (fornecedorFiltro) qs.set("fornecedorId", fornecedorFiltro);
+      const res = await fetch(`/api/org/cd/pedidos?${qs.toString()}`, { headers });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "Erro ao carregar pedidos.");
+      setPacotes(Array.isArray(data.pacotes) ? data.pacotes : []);
+      setTotal(typeof data.total === "number" ? data.total : 0);
+      if (data.abas) {
+        setAbasCount({
+          buffer: data.abas.buffer ?? 0,
+          pra_enviar: data.abas.pra_enviar ?? 0,
+          retirada: data.abas.retirada ?? 0,
+          enviados: data.abas.enviados ?? 0,
+        });
+      }
+      setSelecionados(new Set());
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erro ao carregar pedidos.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId, subaba, fornecedorFiltro, page, pageSize]);
+
+  // Trocar aba ou filtro de fornecedor sempre volta pra página 1 — senão o operador fica
+  // "preso" numa página 5 vazia depois de filtrar.
+  useEffect(() => {
+    setPage(1);
+  }, [subaba, fornecedorFiltro]);
+
+  function toggleSelecionado(packKey: string) {
+    setSelecionados((prev) => {
+      const next = new Set(prev);
+      if (next.has(packKey)) next.delete(packKey);
+      else next.add(packKey);
+      return next;
+    });
+  }
+
+  async function imprimirSelecionados() {
+    if (selecionados.size === 0) return;
+    setImprimindo(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const headers = await authHeaders();
+      const ids = pacotes.filter((p) => selecionados.has(p.pack_key)).flatMap((p) => p.pernas.map((perna) => perna.pedido_id));
+      const res = await fetch(`/api/org/cd/pacotes-multi-fornecedor/etiqueta`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, ids }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error ?? "Erro ao gerar etiquetas.");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank");
+      setSuccess("Etiqueta(s) gerada(s) — confira a nova aba. Já marcadas como impressas.");
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erro ao gerar etiquetas.");
+    } finally {
+      setImprimindo(false);
+    }
+  }
+
+  async function marcarPostado(pacote: PacoteDespacho) {
+    setPostandoKey(pacote.pack_key);
+    setError(null);
+    setSuccess(null);
+    try {
+      const headers = await authHeaders();
+      const res = await fetch(`/api/org/cd/pacotes-multi-fornecedor/marcar-postado`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, ids: pacote.pernas.map((p) => p.pedido_id) }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "Erro ao marcar como postado.");
+      setSuccess("Pacote marcado como postado.");
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erro ao marcar como postado.");
+    } finally {
+      setPostandoKey(null);
+    }
+  }
+
+  const totalPaginas = Math.max(1, Math.ceil(total / pageSize));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-1">
+        {PEDIDOS_SUBABAS.map((s) => (
+          <button
+            key={s.key}
+            type="button"
+            onClick={() => setSubaba(s.key)}
+            className={cn(
+              "rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors",
+              subaba === s.key
+                ? "bg-emerald-600 text-white shadow-sm"
+                : "border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+            )}
+          >
+            {s.label} ({abasCount[s.key]})
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={fornecedorFiltro} onChange={(e) => setFornecedorFiltro(e.target.value)} className="u-input h-9 max-w-xs text-sm">
+          <option value="">Todos os fornecedores do CD</option>
+          {fornecedoresCd.map((f) => (
+            <option key={f.id} value={f.id}>{f.nome}</option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={load}
+          className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10"
+        >
+          Atualizar
+        </button>
+      </div>
+
+      {error && <Alert variant="danger">{error}</Alert>}
+      {success && <Alert variant="success">{success}</Alert>}
+
+      {subaba === "buffer" && (
+        <p className="text-[12px] text-[var(--muted)]">
+          O Mercado Livre ainda não liberou a etiqueta real desses pedidos — o sistema tenta buscar de novo a cada 15min automaticamente. Nada pra fazer aqui ainda, só esperar.
+        </p>
+      )}
+
+      {subaba === "pra_enviar" && selecionados.size > 0 && (
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={imprimirSelecionados}
+            disabled={imprimindo}
+            className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {imprimindo ? "Gerando..." : `Imprimir etiqueta (${selecionados.size} pacote${selecionados.size > 1 ? "s" : ""})`}
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <p className="text-sm text-[var(--muted)]">Carregando...</p>
+      ) : pacotes.length === 0 ? (
+        <Card padding="lg" className="text-center text-[var(--muted)]">
+          {fornecedoresCd.length === 0 ? "Nenhum fornecedor marcado como CD ainda." : "Nenhum pedido aqui."}
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {pacotes.map((pacote) => {
+            const badge =
+              subaba === "buffer"
+                ? { label: "Etiqueta em buffer (ML)", className: "bg-violet-100 text-violet-900 dark:bg-violet-950/40 dark:text-violet-300" }
+                : subaba === "enviados"
+                  ? { label: "Postado", className: "bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300" }
+                  : subaba === "retirada"
+                    ? { label: "Etiqueta impressa", className: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300" }
+                    : { label: "Aguardando postagem", className: cn(AMBER_PREMIUM_TEXT_PRIMARY, "bg-[#fffbeb] dark:bg-amber-950/50") };
+            return (
+              <article
+                key={pacote.pack_key}
+                className={cn(
+                  "rounded-2xl border p-3.5",
+                  pacote.multi_fornecedor
+                    ? "border-fuchsia-400/60 bg-fuchsia-50/40 dark:border-fuchsia-600/50 dark:bg-fuchsia-950/15"
+                    : "border-[var(--card-border)] bg-[var(--card)]"
+                )}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-start gap-2">
+                    {subaba === "pra_enviar" && (
+                      <input
+                        type="checkbox"
+                        checked={selecionados.has(pacote.pack_key)}
+                        onChange={() => toggleSelecionado(pacote.pack_key)}
+                        aria-label={`Selecionar pacote ${pacote.marketplace_numero_principal ?? pacote.pack_key}`}
+                        className="mt-1 shrink-0 rounded border-neutral-300 dark:border-neutral-600"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-[var(--foreground)]">
+                        {pacote.seller_nome} <span className="text-neutral-500">· {pacote.marketplace_numero_principal ?? pacote.pack_key}</span>
+                      </p>
+                      <p className="mt-0.5 text-xs text-neutral-500">{formatDateTime(pacote.criado_em)}</p>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    {pacote.multi_fornecedor && (
+                      <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-fuchsia-100 px-2 py-1 text-[11px] font-medium text-fuchsia-900 dark:bg-fuchsia-950/40 dark:text-fuchsia-300">
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+                        {pacote.pernas.length} fornecedores — 1 etiqueta só
+                      </span>
+                    )}
+                    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium", badge.className)}>
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+                      {badge.label}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 space-y-2">
+                  {pacote.pernas.map((perna) => (
+                    <div key={perna.pedido_id} className="rounded-xl border border-[var(--card-border)]/70 bg-[var(--muted)]/5 p-3">
+                      <p className="text-xs font-semibold text-[var(--foreground)]">{perna.fornecedor_nome}</p>
+                      <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
+                        <div>
+                          <dt className="text-xs text-neutral-500">Produto</dt>
+                          <dd className="font-medium">
+                            {perna.itens.length > 1 ? `${perna.itens.length} itens` : perna.itens[0]?.nome_produto ?? "—"}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-neutral-500">Cor/Tamanho</dt>
+                          <dd>
+                            {perna.itens.length > 1
+                              ? "—"
+                              : `${perna.itens[0]?.cor ?? "—"} · ${perna.itens[0]?.tamanho ?? "—"}`}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-neutral-500">Quantidade</dt>
+                          <dd>{perna.itens.reduce((soma, it) => soma + it.quantidade, 0)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-neutral-500">Valor</dt>
+                          <dd className="font-medium">{formatMoney(perna.valor_fornecedor)}</dd>
+                        </div>
+                        {perna.marketplace_numero && (
+                          <div className="col-span-2">
+                            <dt className="text-xs text-neutral-500">Pedido marketplace</dt>
+                            <dd className="font-mono text-xs">{perna.marketplace_numero}</dd>
+                          </div>
+                        )}
+                      </dl>
+                      {perna.itens.length > 1 && (
+                        <ul className="mt-2 flex flex-wrap gap-1.5">
+                          {perna.itens.map((it, idx) => (
+                            <li
+                              key={idx}
+                              title={it.sku}
+                              className="rounded-lg bg-neutral-100 px-2 py-1 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                            >
+                              {it.nome_produto ?? it.sku} · {[it.cor, it.tamanho].filter(Boolean).join(" · ") || it.sku} × {it.quantidade}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {subaba === "retirada" && (
+                  <div className="mt-2.5 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:justify-end">
+                    <button
+                      type="button"
+                      onClick={() => marcarPostado(pacote)}
+                      disabled={postandoKey === pacote.pack_key}
+                      className="w-full rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                    >
+                      {postandoKey === pacote.pack_key ? "Marcando..." : "Marcar como postado"}
+                    </button>
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {!loading && pacotes.length > 0 && (
+        <div className="flex flex-col items-center gap-2 pt-1 sm:flex-row sm:justify-between">
+          <p className="text-xs text-[var(--muted)]">
+            Total <span className="font-semibold text-[var(--foreground)]">{total}</span> pacote{total !== 1 ? "s" : ""}
+          </p>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page <= 1}
+              aria-label="Página anterior"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ‹
+            </button>
+            <span className="text-[11px] text-[var(--muted)]">{page}/{totalPaginas}</span>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.min(totalPaginas, p + 1))}
+              disabled={page >= totalPaginas}
+              aria-label="Próxima página"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              ›
+            </button>
+            <select
+              value={pageSize}
+              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+              className="u-input h-8 text-[11px]"
+            >
+              {PAGE_SIZE_OPCOES.map((n) => (
+                <option key={n} value={n}>{n}/página</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Devolução de pedido de fornecedor do CD: a peça devolvida chega fisicamente no CD da
+ * DropCore (não na casa do fornecedor), então é a equipe do CD que confirma recebimento ou
+ * contesta (com evidência) dentro da janela de 72h — mesma RPC/regra do portal do
+ * fornecedor, só muda quem aperta o botão.
+ */
+function DevolucoesCd({
+  orgId,
+  fornecedoresCd,
+  authHeaders,
+}: {
+  orgId: string;
+  fornecedoresCd: Fornecedor[];
+  authHeaders: () => Promise<Record<string, string>>;
+}) {
+  const [fornecedorId, setFornecedorId] = useState("");
+  const [devolucoes, setDevolucoes] = useState<DevolucaoCd[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+  const [confirmandoId, setConfirmandoId] = useState<string | null>(null);
+  const [contestarAlvo, setContestarAlvo] = useState<DevolucaoCd | null>(null);
+
+  useEffect(() => {
+    if (!fornecedorId && fornecedoresCd.length > 0) setFornecedorId(fornecedoresCd[0].id);
+  }, [fornecedoresCd, fornecedorId]);
+
+  async function load() {
+    if (!fornecedorId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const headers = await authHeaders();
+      const qs = new URLSearchParams({ orgId, fornecedorId });
+      const res = await fetch(`/api/org/cd/devolucoes?${qs.toString()}`, { headers });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "Erro ao carregar devoluções.");
+      setDevolucoes(Array.isArray(data.devolucoes) ? data.devolucoes : []);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erro ao carregar devoluções.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgId, fornecedorId]);
+
+  async function confirmar(id: string) {
+    setConfirmandoId(id);
+    setError(null);
+    setSuccess(null);
+    try {
+      const headers = await authHeaders();
+      const res = await fetch(`/api/org/cd/devolucoes/${id}/confirmar`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, fornecedorId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "Erro ao confirmar.");
+      setSuccess(data?.mensagem ?? "Devolução confirmada.");
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erro ao confirmar.");
+    } finally {
+      setConfirmandoId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={fornecedorId} onChange={(e) => setFornecedorId(e.target.value)} className="u-input h-9 max-w-xs text-sm">
+          {fornecedoresCd.length === 0 && <option value="">Nenhum fornecedor do CD</option>}
+          {fornecedoresCd.map((f) => (
+            <option key={f.id} value={f.id}>{f.nome}</option>
+          ))}
+        </select>
+        <Button variant="secondary" size="sm" onClick={load}>Atualizar</Button>
+      </div>
+
+      {error && <Alert variant="danger">{error}</Alert>}
+      {success && <Alert variant="success">{success}</Alert>}
+
+      {loading ? (
+        <p className="text-sm text-[var(--muted)]">Carregando...</p>
+      ) : devolucoes.length === 0 ? (
+        <Card padding="lg" className="text-center text-[var(--muted)]">
+          {fornecedoresCd.length === 0 ? "Nenhum fornecedor marcado como CD ainda." : "Nenhuma devolução pendente."}
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {devolucoes.map((d) => (
+            <article key={d.id} className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="font-medium text-[var(--foreground)]">{formatMoney(d.valor_fornecedor)}</p>
+                  <p className="mt-1 text-sm text-neutral-500">Devolução aberta em {formatDateTime(d.data_evento)}</p>
+                  <p className="mt-1 text-sm text-neutral-500">
+                    {d.entrega_confirmada_em
+                      ? `Peça chegou no CD em ${formatDateTime(d.entrega_confirmada_em)} — prazo até ${formatDateTime(d.prazo_final ?? d.entrega_confirmada_em)}`
+                      : "Aguardando o Mercado Livre confirmar a chegada física da peça — prazo ainda não começou a contar."}
+                  </p>
+                </div>
+                {d.contestado && (
+                  <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-amber-100 px-2 py-1 text-[11px] font-medium text-amber-900 dark:bg-amber-950/40 dark:text-amber-300">
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+                    Contestado — aguardando decisão do admin
+                  </span>
+                )}
+              </div>
+
+              {d.contestado && d.fornecedor_contestacao_texto && (
+                <p className="mt-3 rounded-lg bg-neutral-100 px-3 py-2 text-sm text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                  &ldquo;{d.fornecedor_contestacao_texto}&rdquo;
+                </p>
+              )}
+
+              {!d.contestado && (
+                <div className="mt-3 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setContestarAlvo(d)}
+                    className="w-full rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10 sm:w-auto"
+                  >
+                    Contestar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => confirmar(d.id)}
+                    disabled={confirmandoId === d.id}
+                    className="w-full rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                  >
+                    {confirmandoId === d.id ? "Confirmando..." : "Confirmar recebimento"}
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
+      {contestarAlvo && (
+        <ContestarDevolucaoModal
+          orgId={orgId}
+          fornecedorId={fornecedorId}
+          devolucao={contestarAlvo}
+          authHeaders={authHeaders}
+          onClose={() => setContestarAlvo(null)}
+          onSuccess={() => { setContestarAlvo(null); setSuccess("Contestação registrada. O admin vai revisar o caso."); load(); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ContestarDevolucaoModal({
+  orgId,
+  fornecedorId,
+  devolucao,
+  authHeaders,
+  onClose,
+  onSuccess,
+}: {
+  orgId: string;
+  fornecedorId: string;
+  devolucao: DevolucaoCd;
+  authHeaders: () => Promise<Record<string, string>>;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const [texto, setTexto] = useState("");
+  const [arquivos, setArquivos] = useState<File[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function enviar() {
+    if (!texto.trim()) {
+      setError("Explique o que aconteceu.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const headers = await authHeaders();
+      const formData = new FormData();
+      formData.append("orgId", orgId);
+      formData.append("fornecedorId", fornecedorId);
+      formData.append("texto", texto.trim());
+      for (const arquivo of arquivos) formData.append("evidencias", arquivo);
+      const res = await fetch(`/api/org/cd/devolucoes/${devolucao.id}/contestar`, {
+        method: "POST",
+        headers,
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "Erro ao registrar contestação.");
+      onSuccess();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erro ao registrar contestação.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalOverlay onBackdropClick={onClose}>
+      <div className={cn(MODAL_PANEL_BODY_CLASS, "p-5 space-y-3")}>
+        <p className="font-semibold text-[var(--foreground)]">Contestar devolução — {formatMoney(devolucao.valor_fornecedor)}</p>
+        <p className="text-[12px] text-[var(--muted)]">Explique o que aconteceu (defeito, produto errado, caixa vazia) e anexe foto/vídeo da peça recebida no CD. O admin decide com base nessa evidência.</p>
+
+        <div>
+          <label className="block text-xs text-[var(--muted)] mb-1">O que aconteceu</label>
+          <textarea
+            value={texto}
+            onChange={(e) => setTexto(e.target.value)}
+            rows={4}
+            className="u-input w-full text-sm"
+            placeholder="Ex: peça chegou com defeito de costura, não é a cor anunciada..."
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs text-[var(--muted)] mb-1">Evidências (foto/vídeo, opcional, até 6)</label>
+          <input
+            type="file"
+            multiple
+            accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
+            onChange={(e) => setArquivos(Array.from(e.target.files ?? []).slice(0, 6))}
+            className="block w-full text-sm text-[var(--foreground)]"
+          />
+          {arquivos.length > 0 && <p className="mt-1 text-[12px] text-[var(--muted)]">{arquivos.length} arquivo(s) selecionado(s)</p>}
+        </div>
+
+        {error && <p className="text-[12px] text-[var(--danger)]">{error}</p>}
+
+        <div className="flex gap-2 pt-1">
+          <Button variant="danger" onClick={enviar} disabled={saving}>
+            {saving ? "Enviando..." : "Registrar contestação"}
           </Button>
           <Button variant="secondary" onClick={onClose} disabled={saving}>Cancelar</Button>
         </div>

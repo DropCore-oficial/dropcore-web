@@ -255,6 +255,7 @@ export default function FornecedorPedidosPage() {
   const [pageSize, setPageSize] = useState(10);
   const [totalPedidos, setTotalPedidos] = useState(0);
   const [expedicaoPadrao, setExpedicaoPadrao] = useState<string | null>(null);
+  const [operaNoCd, setOperaNoCd] = useState(false);
   const destaqueId = searchParams.get("destaque");
   const pedidoCardRefs = useRef<Record<string, HTMLElement | null>>({});
   const printMenuRef = useRef<HTMLDetailsElement>(null);
@@ -323,6 +324,7 @@ export default function FornecedorPedidosPage() {
       if (typeof json.expedicao_padrao === "string" || json.expedicao_padrao === null) {
         setExpedicaoPadrao(json.expedicao_padrao);
       }
+      setOperaNoCd(Boolean(json.opera_no_cd));
       if (!opts?.preserveSelection) {
         setSelectedIds(new Set());
         setAvisoLote(null);
@@ -448,7 +450,10 @@ export default function FornecedorPedidosPage() {
     }
   }
 
-  const idsEnviados = pedidos.filter((p) => p.status === "enviado" && !emBufferMl(p)).flatMap((p) => p.pack_pedido_ids);
+  // Fornecedor do CD DropCore (estoque mora no armazém da DropCore, não com ele): nenhum
+  // pedido dele entra em lote de impressão/postagem própria — a equipe do CD cuida disso
+  // em /admin/cd (ver badge "Preparado pelo CD DropCore" no card).
+  const idsEnviados = operaNoCd ? [] : pedidos.filter((p) => p.status === "enviado" && !emBufferMl(p)).flatMap((p) => p.pack_pedido_ids);
   const selecionadosParaSeparacao = [...selectedIds].filter((id) => idsEnviados.includes(id));
   const pedidosSelecionadosParaSeparacao = pedidos.filter((p) =>
     p.pack_pedido_ids.some((id) => selecionadosParaSeparacao.includes(id))
@@ -663,14 +668,16 @@ export default function FornecedorPedidosPage() {
                         type="checkbox"
                         checked={p.pack_pedido_ids.every((id) => selectedIds.has(id))}
                         onChange={() => toggleSelecionar(p.pack_pedido_ids)}
-                        disabled={p.status !== "enviado" || emBufferMl(p)}
+                        disabled={operaNoCd || p.status !== "enviado" || emBufferMl(p)}
                         aria-label={`Incluir pedido ${p.id} no lote`}
                         title={
-                          p.status !== "enviado"
-                            ? "Só pedidos aguardando postagem entram no lote"
-                            : emBufferMl(p)
-                              ? "Etiqueta ainda em buffer do Mercado Livre — não dá pra incluir no lote"
-                              : "Incluir no lote"
+                          operaNoCd
+                            ? "Esse pedido é preparado pela equipe do CD DropCore — não entra no seu lote"
+                            : p.status !== "enviado"
+                              ? "Só pedidos aguardando postagem entram no lote"
+                              : emBufferMl(p)
+                                ? "Etiqueta ainda em buffer do Mercado Livre — não dá pra incluir no lote"
+                                : "Incluir no lote"
                         }
                         className="mt-1 shrink-0 rounded border-neutral-300 disabled:cursor-not-allowed dark:border-neutral-600"
                       />
@@ -701,6 +708,15 @@ export default function FornecedorPedidosPage() {
                         >
                           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
                           Etiqueta liberada
+                        </span>
+                      ) : null}
+                      {operaNoCd ? (
+                        <span
+                          className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium bg-indigo-100 text-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-300"
+                          title="Seu estoque mora no Centro de Distribuição da DropCore — a equipe do CD separa, imprime a etiqueta e posta esse pedido por você."
+                        >
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+                          Preparado pelo CD DropCore
                         </span>
                       ) : null}
                     </div>
@@ -792,6 +808,13 @@ export default function FornecedorPedidosPage() {
                   {p.status === "em_devolucao" && p.ledger_id && (() => {
                     const devolucao = devolucoesPendentes.find((d) => d.id === p.ledger_id);
                     if (!devolucao) return null;
+                    if (operaNoCd) {
+                      return (
+                        <p className="mt-3 text-sm text-[var(--muted)]">
+                          A peça devolvida chega no Centro de Distribuição da DropCore, não na sua empresa — a equipe do CD confirma o recebimento ou contesta por você.
+                        </p>
+                      );
+                    }
                     return (
                       <FornecedorDevolucaoAcoes
                         ledgerId={devolucao.id}

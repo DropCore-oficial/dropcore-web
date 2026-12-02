@@ -46,6 +46,14 @@ export async function PATCH(
       return NextResponse.json({ error: "Não autenticado como fornecedor." }, { status: 401 });
     }
 
+    // Estoque físico mora no CD da DropCore (ver docs/SCHEMA.md "Centro de Distribuição") —
+    // quem embala/posta é a equipe do CD (/admin/cd), nunca o fornecedor direto, mesmo que
+    // ele tente pela própria conta.
+    const { data: fornecedorRow } = await supabaseAdmin.from("fornecedores").select("opera_no_cd").eq("id", ctx.fornecedor_id).maybeSingle();
+    if (fornecedorRow?.opera_no_cd) {
+      return NextResponse.json({ error: "Esse pedido é despachado pela equipe do CD DropCore, não por aqui." }, { status: 403 });
+    }
+
     const { id: pedido_id } = await params;
     if (!pedido_id) {
       return NextResponse.json({ error: "ID do pedido é obrigatório." }, { status: 400 });

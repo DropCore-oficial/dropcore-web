@@ -205,10 +205,13 @@ export async function GET(req: Request) {
     // Linha de despacho padrão do fornecedor (usada quando o SKU não tem override próprio).
     const { data: fornecedorRow } = await supabaseAdmin
       .from("fornecedores")
-      .select("expedicao_padrao_linha")
+      .select("expedicao_padrao_linha, opera_no_cd")
       .eq("id", ctx.fornecedor_id)
       .maybeSingle();
     const expedicaoPadrao = String((fornecedorRow as { expedicao_padrao_linha?: string | null } | null)?.expedicao_padrao_linha ?? "").trim() || null;
+    // Estoque físico mora no CD da DropCore — quem embala/posta/imprime é a equipe do CD
+    // (/admin/cd), o fornecedor só acompanha (transparência financeira), sem poder agir.
+    const operaNoCd = Boolean((fornecedorRow as { opera_no_cd?: boolean | null } | null)?.opera_no_cd);
 
     // Itens reais do pedido vêm de pedido_itens (multi-item) — pedidos.sku_id é legado
     // (só populado no fluxo manual do admin) e fica nulo nos demais casos.
@@ -396,6 +399,7 @@ export async function GET(req: Request) {
       page,
       limit,
       expedicao_padrao: expedicaoPadrao,
+      opera_no_cd: operaNoCd,
       abas,
     });
   } catch (e: unknown) {

@@ -19,6 +19,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
   }
 
+  const { data: fornecedorRow } = await supabaseAdmin.from("fornecedores").select("opera_no_cd").eq("id", ctx.fornecedor_id).maybeSingle();
+  if (fornecedorRow?.opera_no_cd) {
+    return NextResponse.json({ error: "Essa devolução é tratada pela equipe do CD DropCore, não por aqui." }, { status: 403 });
+  }
+
   const { id } = await params;
 
   const { data, error } = await supabaseAdmin
