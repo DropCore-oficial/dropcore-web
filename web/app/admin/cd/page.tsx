@@ -695,6 +695,7 @@ function PedidosDespacho({
   const [selecionados, setSelecionados] = useState<Set<string>>(() => new Set());
   const [imprimindo, setImprimindo] = useState(false);
   const [postandoKey, setPostandoKey] = useState<string | null>(null);
+  const [marcandoSelecionados, setMarcandoSelecionados] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -741,6 +742,15 @@ function PedidosDespacho({
       if (next.has(packKey)) next.delete(packKey);
       else next.add(packKey);
       return next;
+    });
+  }
+
+  const todosSelecionadosNaPagina = pacotes.length > 0 && pacotes.every((p) => selecionados.has(p.pack_key));
+
+  function alternarSelecionarTodos() {
+    setSelecionados((prev) => {
+      if (pacotes.length > 0 && pacotes.every((p) => prev.has(p.pack_key))) return new Set();
+      return new Set(pacotes.map((p) => p.pack_key));
     });
   }
 
@@ -795,6 +805,30 @@ function PedidosDespacho({
     }
   }
 
+  async function marcarPostadoSelecionados() {
+    if (selecionados.size === 0) return;
+    setMarcandoSelecionados(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const headers = await authHeaders();
+      const ids = pacotes.filter((p) => selecionados.has(p.pack_key)).flatMap((p) => p.pernas.map((perna) => perna.pedido_id));
+      const res = await fetch(`/api/org/cd/pacotes-multi-fornecedor/marcar-postado`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ orgId, ids }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.error ?? "Erro ao marcar como postado.");
+      setSuccess(`${selecionados.size} pacote${selecionados.size > 1 ? "s" : ""} marcado${selecionados.size > 1 ? "s" : ""} como postado.`);
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Erro ao marcar como postado.");
+    } finally {
+      setMarcandoSelecionados(false);
+    }
+  }
+
   const totalPaginas = Math.max(1, Math.ceil(total / pageSize));
 
   return (
@@ -842,16 +876,39 @@ function PedidosDespacho({
         </p>
       )}
 
-      {subaba === "pra_enviar" && selecionados.size > 0 && (
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={imprimirSelecionados}
-            disabled={imprimindo}
-            className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {imprimindo ? "Gerando..." : `Imprimir etiqueta (${selecionados.size} pacote${selecionados.size > 1 ? "s" : ""})`}
-          </button>
+      {(subaba === "pra_enviar" || subaba === "retirada") && !loading && pacotes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--foreground)]">
+            <input
+              type="checkbox"
+              checked={todosSelecionadosNaPagina}
+              onChange={alternarSelecionarTodos}
+              className="rounded border-neutral-300 dark:border-neutral-600"
+            />
+            Selecionar todos desta página ({pacotes.length})
+          </label>
+
+          {selecionados.size > 0 && subaba === "pra_enviar" && (
+            <button
+              type="button"
+              onClick={imprimirSelecionados}
+              disabled={imprimindo}
+              className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {imprimindo ? "Gerando..." : `Imprimir etiqueta (${selecionados.size} pacote${selecionados.size > 1 ? "s" : ""})`}
+            </button>
+          )}
+
+          {selecionados.size > 0 && subaba === "retirada" && (
+            <button
+              type="button"
+              onClick={marcarPostadoSelecionados}
+              disabled={marcandoSelecionados}
+              className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {marcandoSelecionados ? "Marcando..." : `Marcar como postado (${selecionados.size} pacote${selecionados.size > 1 ? "s" : ""})`}
+            </button>
+          )}
         </div>
       )}
 
@@ -884,7 +941,7 @@ function PedidosDespacho({
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2">
-                    {subaba === "pra_enviar" && (
+                    {(subaba === "pra_enviar" || subaba === "retirada") && (
                       <input
                         type="checkbox"
                         checked={selecionados.has(pacote.pack_key)}
