@@ -185,6 +185,100 @@ export async function requireAdminForOrgId(req: Request, orgId: string): Promise
 }
 
 /**
+ * Núcleo da checagem de permissão granular pra um `operacional` (owner/admin não chamam isto —
+ * já saem antes, em `requireOrgPermission`/`requireMePermission`). Único lugar que lê
+ * `org_access_types`, pra `requireOrgPermission` (rotas com `orgId` explícito) e
+ * `requireMePermission` (rotas que resolvem a org pelo próprio usuário via `getMe`) nunca
+ * divergirem nessa lógica sensível.
+ */
+async function operacionalTemPermissao(orgId: string, userId: string, permission: string): Promise<boolean> {
+  const { data: member } = await supabaseAdmin
+    .from("org_members")
+    .select("access_type_id")
+    .eq("org_id", orgId)
+    .eq("user_id", userId)
+    .is("fornecedor_id", null)
+    .is("seller_id", null)
+    .maybeSingle();
+
+  const accessTypeId = (member?.access_type_id as string | null) ?? null;
+  if (!accessTypeId) return false;
+
+  const { data: tipo } = await supabaseAdmin
+    .from("org_access_types")
+    .select("permissoes")
+    .eq("id", accessTypeId)
+    .eq("org_id", orgId)
+    .maybeSingle();
+
+  const permissoes = (tipo?.permissoes as string[] | null) ?? [];
+  return permissoes.includes(permission);
+}
+
+/**
+ * Fase 2 do sistema de permissões granulares (ver `web/lib/orgPermissions.ts`) — owner/admin
+ * SEMPRE passam (acesso completo, sem depender de nada aqui). `operacional` só passa se o
+ * `org_access_types` atribuído a ele (`org_members.access_type_id`) incluir essa chave.
+ * Sem tipo de acesso atribuído = zero permissão extra (nunca "acesso total por omissão").
+ */
+export async function requireOrgPermission(req: Request, orgId: string, permission: string): Promise<OrgCatalogStaff> {
+  const staff = await requireOrgStaffForOrgId(req, orgId);
+  if (staff.isAdmin) return staff;
+
+  const userId = await getUserIdFromBearerOrCookies(req);
+  if (!userId) throw new OrgAuthError("Não autenticado", 401);
+
+  if (!(await operacionalTemPermissao(orgId, userId, permission))) {
+    throw new OrgAuthError("Sem permissão para essa ação.", 403);
+  }
+
+  return staff;
+}
+
+/**
+ * Igual a `requireOrgPermission`, mas pra rota que ainda resolve a org pelo próprio usuário
+ * autenticado (`getMe`/`requireAdmin`) em vez de receber `orgId` explícito no query/body — sem
+ * risco de IDOR aqui porque a org nunca vem do cliente, só do membro autenticado.
+ */
+export async function requireMePermission(req: Request, permission: string): Promise<Me> {
+  const me = await getMe(req);
+  if (me.role_base === "owner" || me.role_base === "admin") return me;
+
+  if (!(await operacionalTemPermissao(me.org_id, me.user_id, permission))) {
+    throw new OrgAuthError("Sem permissão para essa ação.", 403);
+  }
+
+  return me;
+}
+
+export type OrgCdFornecedorContext = { user_id: string; org_id: string; fornecedor_id: string; role_base: string };
+
+/**
+ * `requireOrgPermission` (owner/admin sempre passam; operacional precisa da permissão
+ * específica) + valida que `fornecedorId` pertence a essa org E está marcado
+ * `opera_no_cd = true` — usado pelas rotas `/api/org/cd/*` (equipe do CD operando fornecedor
+ * cujo estoque físico mora no CD da própria DropCore, não na casa do fornecedor).
+ */
+export async function requireCdFornecedorContext(req: Request, orgId: string, fornecedorId: string, permission: string): Promise<OrgCdFornecedorContext> {
+  const staff = await requireOrgPermission(req, orgId, permission);
+  const userId = await getUserIdFromBearerOrCookies(req);
+  if (!userId) throw new OrgAuthError("Não autenticado", 401);
+
+  const { data: fornecedor, error } = await supabaseAdmin
+    .from("fornecedores")
+    .select("id, opera_no_cd")
+    .eq("id", fornecedorId)
+    .eq("org_id", orgId)
+    .maybeSingle();
+  if (error) throw new OrgAuthError(error.message, 500);
+  if (!fornecedor || !fornecedor.opera_no_cd) {
+    throw new OrgAuthError("Fornecedor não encontrado ou não opera no CD.", 404);
+  }
+
+  return { user_id: userId, org_id: orgId, fornecedor_id: fornecedorId, role_base: staff.role_base };
+}
+
+/**
  * Apenas **owner** para um `org_id` explícito (body/query).
  * Use quando a operação deve ser exclusiva do dono da org (ex.: alterar papéis de membros).
  */

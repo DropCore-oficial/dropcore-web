@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { OrgAuthError, requireAdminForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, requireOrgPermission, getUserIdFromBearerOrCookies } from "@/lib/apiOrgAuth";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
 const uuidRegex =
@@ -31,7 +31,9 @@ export async function POST(req: Request) {
       return jsonNoStore({ error: "Env SUPABASE_SERVICE_ROLE_KEY ausente" }, 500);
     }
 
-    const { user_id: actorId } = await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "equipe.convidar_remover");
+    const actorId = await getUserIdFromBearerOrCookies(req);
+    if (!actorId) return jsonNoStore({ error: "Não autenticado" }, 401);
 
     if (actorId === memberId) {
       return jsonNoStore(

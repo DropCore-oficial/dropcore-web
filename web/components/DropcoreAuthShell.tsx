@@ -141,6 +141,7 @@ type AuthPasswordInputProps = {
   onChange: (value: string) => void;
   onEnter?: () => void;
   placeholder?: string;
+  label?: string;
 };
 
 export function AuthPasswordInput({
@@ -149,12 +150,13 @@ export function AuthPasswordInput({
   onChange,
   onEnter,
   placeholder = "••••••",
+  label = "Senha",
 }: AuthPasswordInputProps) {
   const [mostrar, setMostrar] = useState(false);
   return (
     <div>
       <label htmlFor={id} className={authLabelClass}>
-        Senha
+        {label}
       </label>
       <div className="relative mt-1">
         <input

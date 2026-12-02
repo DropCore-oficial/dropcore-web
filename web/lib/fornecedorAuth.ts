@@ -1,6 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { requireAdmin } from "@/lib/apiOrgAuth";
+import { requireMePermission } from "@/lib/apiOrgAuth";
 
 /** Resolve o fornecedor_id do usuário autenticado (Bearer Supabase). */
 export async function getFornecedorIdFromBearer(req: Request): Promise<string | null> {
@@ -77,7 +77,7 @@ export async function resolverFornecedorContexto(
 
   let admin: { user_id: string; org_id: string };
   try {
-    const me = await requireAdmin(req);
+    const me = await requireMePermission(req, "fornecedores.agir_em_nome");
     admin = { user_id: me.user_id, org_id: me.org_id };
   } catch {
     return null;

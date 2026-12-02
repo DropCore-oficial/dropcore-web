@@ -3729,6 +3729,42 @@ de 2h (`fn_fornecedor_mercadolivre_push_alerta_marcar`) pra não virar spam enqu
 persiste. Chamado no fim de `pushEstoqueToFornecedorMercadoLivre`
 (`web/lib/fornecedorMercadoLivreSyncEstoquePush.ts`), best-effort (nunca derruba o push em si).
 
+## Auditoria de segurança de acesso — 2026-12-01 (`web/scripts/fix-rls-coluna-valor-dropcore-pedidos-ledger.sql`)
+
+Auditoria completa (gatilho: 4 contas com `role_base=admin` e `fornecedor_id`/`seller_id`
+null achadas em `org_members`, sem rastro em `admin_audit_log`) cobrindo `org_members`, RLS
+de todas as tabelas, segurança de todas as RPC, rotas de API e buckets de Storage. Achados e
+correções:
+
+1. **CRÍTICO, corrigido** — RLS controla linha, não coluna. `pedidos` e `financial_ledger`
+   tinham `valor_dropcore`/`valor_total`/`valor_fulfillment_dropcore` liberados por GRANT de
+   tabela inteira pra `authenticated`/`anon`; como a policy de linha já libera o fornecedor
+   vinculado (`fn_user_can_access_fornecedor`/`_ledger`), ele conseguiria em tese ler a
+   comissão da DropCore via client direto do Supabase (fora do app), violando a regra
+   inegociável 2. Corrigido com `REVOKE ALL` + `GRANT` explícito só nas colunas seguras —
+   **achado de sintaxe**: Postgres não deixa "excluir 1 coluna" de um GRANT de tabela inteira
+   via REVOKE de coluna (o grant amplo sempre prevalece) nem deixar uma lista de colunas
+   valer pra mais de 1 privilégio na mesma cláusula (`REVOKE SELECT, INSERT, UPDATE (col) ON
+   t` só restringe o último — `UPDATE`; `SELECT`/`INSERT` saem revogados da tabela inteira sem
+   querer). Única forma correta: `REVOKE ALL` + `GRANT SELECT (...), INSERT (...), UPDATE
+   (...)` com a lista de colunas repetida em cada privilégio, sem nenhum `GRANT` de tabela
+   inteira no meio do caminho. `service_role` (todo `supabaseAdmin` do backend) não é afetado.
+2. **Corrigido** — 4 contas em `org_members` com admin irrestrito (`fornecedor_id`/`seller_id`
+   null) inseridas direto no banco (sem passar pela tela `/org/membros`, que só cria
+   `role_base: operacional`, nem pelo convite de fornecedor, que sempre grava `fornecedor_id`
+   preenchido — os 2 fluxos de código foram revisados e não criam esse estado). Removidas.
+3. **Corrigido** — `repasses_fornecedor` (tabela legada, 0 linhas, 0 uso no código, substituída
+   por `financial_repasse_fornecedor`) tinha policy de SELECT sem checar `fornecedor_id`/
+   `role_base` (qualquer membro ativo da org lia repasse de todos os fornecedores). Removida.
+4. **Achados sem ação necessária** (documentado aqui pra não re-investigar à toa): `pg_proc`
+   tem 11 funções sem `REVOKE EXECUTE FROM PUBLIC` explícito, mas nenhuma acessível por
+   `anon`/`authenticated` via PostgREST (baixo risco); webhooks do Mercado Livre não validam
+   assinatura (limitação já documentada no próprio código-fonte, mitigada por nunca aplicar
+   dado do payload direto); `dropcore_design_tokens`/`produto_tabela_medidas` têm
+   `USING(true)` mas são dado público de UI, não sensível; nome de coluna `valor_total`
+   significa "bruto" em `financial_ledger` mas "líquido do fornecedor" em
+   `financial_repasse_fornecedor` — não é falha, mas confunde quem for mexer depois.
+
 ## Pendências conhecidas
 
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").

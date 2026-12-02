@@ -102,11 +102,16 @@ export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
 
   // Rotas de UI que exigem sessão ativa
+  // "/org/membros/registrar" fica de fora — achado real 2026-12-01: igual
+  // fornecedor/register e seller/register, é a página pública que a pessoa convidada
+  // (sem conta ainda) usa pra criar a própria senha; sem essa exceção, o convite de
+  // colaborador nunca funcionava pra ninguém de fato novo (só "passava" por acidente
+  // quando o navegador já tinha uma sessão de admin ativa).
   const rotasProtegidas =
     path.startsWith("/dashboard") ||
     path.startsWith("/admin") ||
     path.startsWith("/catalogo") ||
-    path.startsWith("/org");
+    (path.startsWith("/org") && !path.startsWith("/org/membros/registrar"));
 
   // Fornecedor e seller: proteger dashboard e páginas internas (exceto login/register)
   const isFornecedorProtegido =
@@ -204,7 +209,7 @@ export async function middleware(req: NextRequest) {
   // Exceção: invite/[token] e a confirmação de dados bancários são chamados sem auth
   // (usuário completando cadastro / confirmando pelo token do e-mail).
   const isInviteRoute =
-    /^\/api\/(fornecedor|seller)\/invite\/[^/]+$/.test(path);
+    /^\/api\/(fornecedor|seller|org\/membros)\/invite\/[^/]+$/.test(path);
   const isDadosBancariosConfirmar = path === "/api/fornecedor/dados-bancarios/confirmar";
   // Achado ao vivo 2026-11-25: o otimizador de imagem do Next (`/_next/image`) busca a URL
   // local internamente, servidor-pra-servidor, sem carregar cookie nenhum do navegador —

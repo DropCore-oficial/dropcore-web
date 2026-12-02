@@ -31,6 +31,7 @@ function staffOwner(): OrgMeSuccess {
     role_base: "owner",
     pode_ver_dinheiro: true,
     plano: "pro",
+    permissoes: [],
   };
 }
 
@@ -56,6 +57,7 @@ describe("getMe — portal não acessa APIs de equipe (/api/org/*)", () => {
       role_base: null,
       pode_ver_dinheiro: null,
       plano: "starter",
+      permissoes: [],
     });
 
     await expect(getMe(req())).rejects.toThrow("Sem permissão.");
@@ -78,6 +80,7 @@ describe("getMe — portal não acessa APIs de equipe (/api/org/*)", () => {
       role_base: "admin",
       pode_ver_dinheiro: false,
       plano: "starter",
+      permissoes: [],
     });
 
     await expect(getMe(req())).rejects.toThrow("Sem permissão.");
@@ -122,6 +125,7 @@ describe("requireAdmin — mesmo caminho das rotas sensíveis", () => {
       role_base: null,
       pode_ver_dinheiro: null,
       plano: "starter",
+      permissoes: [],
     });
 
     await expect(requireAdmin(req())).rejects.toThrow("Sem permissão.");

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { OrgAuthError, requireAdmin, requireAdminForOrgId } from "@/lib/apiOrgAuth";
+import { OrgAuthError, requireMePermission, requireOrgPermission } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 function jsonNoStore(body: unknown, status = 200) {
@@ -33,9 +33,10 @@ export async function GET(req: Request) {
     let role_base: string;
     if (orgIdParam) {
       orgId = orgIdParam;
-      ({ role_base } = await requireAdminForOrgId(req, orgId));
+      const staff = await requireOrgPermission(req, orgId, "equipe.ver");
+      role_base = staff.role_base;
     } else {
-      const me = await requireAdmin(req);
+      const me = await requireMePermission(req, "equipe.ver");
       orgId = me.org_id;
       role_base = me.role_base;
     }
@@ -46,7 +47,7 @@ export async function GET(req: Request) {
      */
     const { data: members, error: memErr } = await supabaseAdmin
       .from("org_members")
-      .select("id, user_id, role_base, pode_ver_dinheiro")
+      .select("id, user_id, role_base, pode_ver_dinheiro, access_type_id, org_access_types(nome)")
       .eq("org_id", orgId)
       .is("fornecedor_id", null)
       .is("seller_id", null);
@@ -79,13 +80,19 @@ export async function GET(req: Request) {
       }
     }
 
-    const formatted = members.map((m) => ({
-      id: m.id,
-      user_id: m.user_id,
-      email: emailMap.get(m.user_id) || "—",
-      role_base: m.role_base,
-      pode_ver_dinheiro: !!m.pode_ver_dinheiro,
-    }));
+    const formatted = members.map((m) => {
+      const accessTypeJoined = m.org_access_types as unknown;
+      const accessType = (Array.isArray(accessTypeJoined) ? accessTypeJoined[0] : accessTypeJoined) as { nome?: string } | null;
+      return {
+        id: m.id,
+        user_id: m.user_id,
+        email: emailMap.get(m.user_id) || "—",
+        role_base: m.role_base,
+        pode_ver_dinheiro: !!m.pode_ver_dinheiro,
+        access_type_id: m.access_type_id as string | null,
+        access_type_nome: accessType?.nome ?? null,
+      };
+    });
 
     return jsonNoStore({ data: formatted, org_id: orgId, role_base }, 200);
   } catch (e: unknown) {
@@ -114,7 +121,7 @@ export async function POST(req: Request) {
       return jsonNoStore({ error: "Env SUPABASE_SERVICE_ROLE_KEY ausente" }, 500);
     }
 
-    await requireAdminForOrgId(req, orgId);
+    await requireOrgPermission(req, orgId, "equipe.convidar_remover");
 
     const { data: userId, error: findErr } = await supabaseAdmin.rpc(
       "rpc_get_user_id_by_email",
