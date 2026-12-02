@@ -27,6 +27,10 @@ const MAIS_GRUPOS = [
     ],
   },
   {
+    label: "Conta",
+    items: [{ href: "/org/meus-dados", label: "Meus dados" }],
+  },
+  {
     label: "Operação",
     items: [
       { href: "/admin/cd", label: "Centro de Distribuição" },
@@ -42,11 +46,56 @@ const MAIS_GRUPOS = [
 const MAIS_PATHS = MAIS_GRUPOS.flatMap((g) => g.items.map((i) => i.href));
 
 /**
+ * Links do menu restrito do `operacional` — cada um só aparece se o tipo de acesso dele
+ * (`org_access_types.permissoes`) tiver pelo menos uma das chaves listadas. Achado real
+ * 2026-12-02: antes disso o menu mostrava SEMPRE só "Centro de Distribuição", mesmo pra
+ * colaborador com permissão de Auditoria, Pedidos etc. — a API já bloqueava certo, mas o
+ * colaborador não tinha como achar a tela liberada. Mantém `lib/orgPermissions.ts` como
+ * única fonte das chaves de permissão; isso aqui só mapeia categoria → rota de verdade.
+ */
+// `icon` usa o mesmo id de `AdminNavIcon` (web/app/dashboard/page.tsx) — ícone SVG monocromático
+// emerald, não emoji solto (emoji tem cor própria de cada plataforma, foge da paleta única do
+// sistema). Achado real 2026-12-02.
+export const OPERACIONAL_NAV_LINKS: { href: string; label: string; icon: string; permissoes: string[] }[] = [
+  {
+    href: "/admin/cd",
+    label: "Centro de Distribuição",
+    icon: "cd",
+    permissoes: [
+      "cd.estoque.ver", "cd.remessa.conferir", "cd.remessa.lancar", "cd.baixa_manual",
+      "cd.despacho.ver", "cd.despacho.executar", "cd.devolucao.ver", "cd.devolucao.confirmar", "cd.devolucao.contestar",
+    ],
+  },
+  { href: "/admin/pedidos", label: "Pedidos", icon: "pedidos", permissoes: ["pedidos.ver"] },
+  { href: "/admin/disputas-fornecedor", label: "Devoluções e disputas", icon: "devolucoes", permissoes: ["disputas.ver"] },
+  { href: "/admin/repasse-fornecedor", label: "Repasse ao fornecedor", icon: "repasse", permissoes: ["financeiro.ver_repasses", "financeiro.fechar_repasse_semanal"] },
+  { href: "/admin/a-pagar-fornecedores", label: "A pagar aos fornecedores", icon: "pagar", permissoes: ["financeiro.ver_repasses"] },
+  { href: "/admin/relatorio-entrada-saida", label: "Relatório entrada/saída", icon: "relatorio", permissoes: ["financeiro.ver_relatorio"] },
+  { href: "/admin/depositos-pix", label: "Depósitos PIX", icon: "pix", permissoes: ["financeiro.pix_aprovar"] },
+  { href: "/admin/mensalidades", label: "Mensalidades", icon: "mensalidades", permissoes: ["mensalidades.ver"] },
+  { href: "/admin/sellers", label: "Sellers", icon: "sellers", permissoes: ["sellers.ver"] },
+  { href: "/admin/empresas", label: "Empresas / Fornecedores", icon: "empresas", permissoes: ["fornecedores.ver"] },
+  { href: "/admin/catalogo", label: "Catálogo", icon: "catalogo", permissoes: ["fornecedores.ver"] },
+  { href: "/admin/alteracoes-produtos", label: "Alterações de produtos", icon: "alteracoes", permissoes: ["catalogo.aprovar_alteracao"] },
+  { href: "/org/membros", label: "Membros", icon: "membros", permissoes: ["equipe.ver"] },
+  { href: "/admin/auditoria", label: "Auditoria", icon: "auditoria", permissoes: ["auditoria.ver"] },
+];
+
+/** "Home" sempre primeiro e sempre visível — não depende de permissão, é pra onde o logo e o
+ * login mandam o colaborador (ver app/dashboard/page.tsx). */
+const HOME_LINK = { href: "/dashboard", label: "Home", icon: "home" };
+
+export function linksOperacionalVisiveis(permissoes: string[]): { href: string; label: string; icon: string }[] {
+  const meta = new Set(permissoes);
+  return [HOME_LINK, ...OPERACIONAL_NAV_LINKS.filter((l) => l.permissoes.some((p) => meta.has(p)))];
+}
+
+/**
  * Menu do admin/dono — mesma barra em todas as páginas /admin/* e /org/membros.
  * Largura padrão `dropcore-shell-6xl`, igual ao conteúdo de todas as páginas
  * admin (mesmo padrão da dashboard) — não trocar sem alinhar o container da página.
  */
-export function AdminNav({ operacionalRestrito = false }: { operacionalRestrito?: boolean }) {
+export function AdminNav({ operacionalRestrito = false, permissoes = [] }: { operacionalRestrito?: boolean; permissoes?: string[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const [maisOpen, setMaisOpen] = useState(false);
@@ -83,23 +132,67 @@ export function AdminNav({ operacionalRestrito = false }: { operacionalRestrito?
     }`;
 
   if (operacionalRestrito) {
+    const links = linksOperacionalVisiveis(permissoes);
+    const logoHref = links[0]?.href ?? "/admin/cd";
+    // Mais de 3 permissões liberadas não cabe numa barra só (labels longos tipo "Empresas /
+    // Fornecedores") — acima disso, o resto entra no mesmo dropdown "Mais" que owner/admin já
+    // usa, em vez de deixar a barra quebrar linha e sobrepor o conteúdo da página (nav é
+    // `fixed h-14`, não cresce).
+    const primaryLinks = links.slice(0, 3);
+    // "Meus dados" não depende de nenhuma permissão (é autoatendimento da própria conta) —
+    // sempre cai no "Mais", nunca disputa espaço com os atalhos de permissão.
+    const overflowLinks = [...links.slice(3), { href: "/org/meus-dados", label: "Meus dados", icon: "membros" }];
+    const overflowActive = overflowLinks.some((l) => pathname?.startsWith(l.href));
     return (
       <>
         <MobileAppBar
-          logoHref="/admin/cd"
+          logoHref={logoHref}
           end={<AppBarEndMobileAuth context="admin" onLogout={sair} />}
         />
         <nav className="hidden md:flex fixed top-0 left-0 right-0 z-40 h-14 items-center border-b border-neutral-200/80 dark:border-neutral-800/80 bg-white/98 dark:bg-neutral-950/98 backdrop-blur-xl shadow-sm">
           <div className="dropcore-shell-6xl flex w-full min-w-0 items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-1">
-              <DropCoreLogo variant="horizontal" href="/admin/cd" className="shrink-0 mr-6" />
-              <Link href="/admin/cd" className={navLinkClass(pathname?.startsWith("/admin/cd") ?? false)}>
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                  <path d="M16.5 9.4 7.55 4.24" />
-                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                </svg>
-                Centro de Distribuição
-              </Link>
+              <DropCoreLogo variant="horizontal" href={logoHref} className="shrink-0 mr-6" />
+              {primaryLinks.map((l) => (
+                <Link key={l.href} href={l.href} className={navLinkClass(pathname?.startsWith(l.href) ?? false)}>
+                  {l.label}
+                </Link>
+              ))}
+              {overflowLinks.length > 0 && (
+                <div className="relative shrink-0" ref={maisRef}>
+                  <button
+                    type="button"
+                    onClick={() => setMaisOpen((v) => !v)}
+                    aria-expanded={maisOpen}
+                    aria-haspopup="menu"
+                    className={navLinkClass(overflowActive) + " gap-1.5"}
+                  >
+                    Mais
+                    <svg className={`h-4 w-4 shrink-0 opacity-70 transition-transform duration-200 ${maisOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+                  {maisOpen && (
+                    <div className="absolute left-0 top-full z-[100] mt-1 w-64 rounded-xl border border-[var(--card-border)] bg-[var(--card)] py-1.5 shadow-lg ring-1 ring-[var(--foreground)]/[0.06]" role="menu">
+                      {overflowLinks.map((l) => (
+                        <Link
+                          key={l.href}
+                          href={l.href}
+                          role="menuitem"
+                          onClick={() => setMaisOpen(false)}
+                          className={`mx-1 flex items-center rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                            pathname?.startsWith(l.href)
+                              ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100"
+                              : "text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
+                          }`}
+                        >
+                          {l.label}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <AppBarEndDesktopAuth context="admin" onLogout={sair} />
           </div>
@@ -124,7 +217,7 @@ export function AdminNav({ operacionalRestrito = false }: { operacionalRestrito?
                 <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
                 <polyline points="9 22 9 12 15 12 15 22" />
               </svg>
-              Dashboard
+              Home
             </Link>
             <Link href="/admin/pedidos" className={navLinkClass(pathname?.startsWith("/admin/pedidos") ?? false)}>
               <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>

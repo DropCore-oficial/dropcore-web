@@ -17,6 +17,7 @@ export default function AdminLayout({
   const pathname = usePathname();
   const [checking, setChecking] = useState(true);
   const [roleBase, setRoleBase] = useState<string | null>(null);
+  const [permissoes, setPermissoes] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,15 +57,21 @@ export default function AdminLayout({
 
       const role = json.role_base;
       const isAdminOuOwner = role === "owner" || role === "admin";
-      // Operador do CD: role "operacional" existente ganha acesso só à rota do Centro de
-      // Distribuição — resto do admin continua bloqueado pra esse papel, como já era.
-      const isOperacionalNoCd = role === "operacional" && pathname?.startsWith("/admin/cd");
-      if (!isAdminOuOwner && !isOperacionalNoCd) {
+      // Achado real 2026-12-01: isso era restrito a "/admin/cd" de um tempo em que
+      // "operacional" só existia pro operador do CD (acesso binário, sem o sistema de
+      // permissões granulares). Com org_access_types (ver web/lib/orgPermissions.ts),
+      // QUALQUER categoria pode ser concedida a um colaborador — travar aqui no prefixo
+      // /admin/cd deixava o resto do catálogo de permissões inatingível na prática. A
+      // página carrega; cada rota de API decide o que esse colaborador específico pode
+      // ver/fazer via requireOrgPermission/requireMePermission.
+      const isOperacional = role === "operacional";
+      if (!isAdminOuOwner && !isOperacional) {
         router.replace("/login");
         return;
       }
 
       setRoleBase(role);
+      setPermissoes(Array.isArray(json.permissoes) ? json.permissoes : []);
       setChecking(false);
     }
 
@@ -84,9 +91,9 @@ export default function AdminLayout({
   return (
     <>
       <AppVersionUpdateBanner surface="admin" requireAuth />
-      <AdminNav operacionalRestrito={roleBase === "operacional"} />
+      <AdminNav operacionalRestrito={roleBase === "operacional"} permissoes={permissoes} />
       <div className="pt-[calc(3.5rem+env(safe-area-inset-top,0px))] md:pt-14 min-h-0 pb-0">{children}</div>
-      <AdminMobileBottomNav operacionalRestrito={roleBase === "operacional"} />
+      <AdminMobileBottomNav operacionalRestrito={roleBase === "operacional"} permissoes={permissoes} />
     </>
   );
 }

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { linksOperacionalVisiveis } from "@/components/AdminNav";
 
 /** Mesmas classes que `FornecedorNav` / `SellerNav` (mobile) — borda superior + estado ativo emerald */
 const activeClass =
@@ -81,7 +82,7 @@ function IconPackage({ active }: { active: boolean }) {
 }
 
 const items: { href: string; label: string; match: (p: string) => boolean }[] = [
-  { href: "/dashboard", label: "Início", match: (p) => p === "/dashboard" },
+  { href: "/dashboard", label: "Home", match: (p) => p === "/dashboard" },
   { href: "/admin/empresas", label: "Empresas", match: (p) => p.startsWith("/admin/empresas") },
   {
     href: "/admin/alteracoes-produtos",
@@ -98,10 +99,12 @@ const items: { href: string; label: string; match: (p: string) => boolean }[] = 
  * em z-50 (padrão do sistema), cobrindo o rodapé do modal no mobile. Troca intencional:
  * prioriza modal correto em produção sobre o indicador de dev (só aparece em `next dev`).
  */
-export function AdminMobileBottomNav({ operacionalRestrito = false }: { operacionalRestrito?: boolean }) {
+export function AdminMobileBottomNav({ operacionalRestrito = false, permissoes = [] }: { operacionalRestrito?: boolean; permissoes?: string[] }) {
   const pathname = usePathname() ?? "";
   const itemsVisiveis = operacionalRestrito
-    ? [{ href: "/admin/cd", label: "Centro de Distribuição", match: (p: string) => p.startsWith("/admin/cd") }]
+    ? linksOperacionalVisiveis(permissoes)
+        .slice(0, 4)
+        .map((l) => ({ href: l.href, label: l.label, match: (p: string) => p.startsWith(l.href) }))
     : items;
 
   return (
@@ -109,7 +112,13 @@ export function AdminMobileBottomNav({ operacionalRestrito = false }: { operacio
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--card-border)] bg-[var(--background)] pb-[env(safe-area-inset-bottom)] md:hidden backdrop-blur-xl shadow-[var(--shadow-chrome-up)] text-[var(--foreground)]"
       aria-label="Navegação admin"
     >
-      <div className={`mx-auto grid min-h-[56px] max-w-3xl items-stretch ${operacionalRestrito ? "grid-cols-1" : "grid-cols-4"}`}>
+      <div
+        className={`mx-auto grid min-h-[56px] max-w-3xl items-stretch ${
+          operacionalRestrito
+            ? ({ 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" }[itemsVisiveis.length] ?? "grid-cols-1")
+            : "grid-cols-4"
+        }`}
+      >
         {itemsVisiveis.map((item) => {
           const active = item.match(pathname);
           const icon =

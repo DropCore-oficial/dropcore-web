@@ -197,11 +197,19 @@ export default function LoginPage() {
 
         if (orgRes.ok && org) {
           const role = String(org.role_base ?? "");
-          if (role === "owner" || role === "admin") {
+          // "operacional" também loga aqui — achado real 2026-12-01: barrar esse papel
+          // deixava o sistema de permissões granulares (org_access_types) sem como ser
+          // usado de verdade, já que nenhum colaborador convidado conseguia nem entrar.
+          // O que cada um pode VER/FAZER continua controlado por requireOrgPermission em
+          // cada rota (ver web/lib/apiOrgAuth.ts), não aqui.
+          if (role === "owner" || role === "admin" || role === "operacional") {
+            // "operacional" cai no /dashboard também — ganhou versão própria (saudação +
+            // atalhos pras telas que o tipo de acesso dele libera), não é mais a tela
+            // vazia/owner-only de antes (ver app/dashboard/page.tsx).
             destino = "/dashboard";
           } else {
             await supabaseBrowser.auth.signOut();
-            setErro("Este login é exclusivo da equipe administrativa (proprietário ou administrador).");
+            setErro("Este login é exclusivo da equipe administrativa.");
             return;
           }
         } else {

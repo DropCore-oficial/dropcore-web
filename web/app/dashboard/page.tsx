@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { DropCoreLogo } from "@/components/DropCoreLogo";
-import { AdminNav } from "@/components/AdminNav";
+import { AdminNav, linksOperacionalVisiveis } from "@/components/AdminNav";
 import { AdminMobileBottomNav } from "@/components/AdminMobileBottomNav";
+import { toTitleCase } from "@/lib/formatText";
 import {
   AMBER_PREMIUM_SHELL,
   AMBER_PREMIUM_SURFACE,
@@ -26,6 +27,9 @@ type MeResponse = {
   seller_id?: string | null;
   role_base: "owner" | "admin" | "operacional" | string;
   pode_ver_dinheiro: boolean;
+  permissoes?: string[];
+  email?: string | null;
+  nome?: string | null;
 };
 
 type Stats = {
@@ -267,6 +271,32 @@ function VendasPorDiaChartBlock({
 function AdminNavIcon({ id }: { id: string }) {
   const common = "w-5 h-5 text-emerald-700 dark:text-emerald-400";
   switch (id) {
+    case "home":
+      return (
+        <svg className={common} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" />
+        </svg>
+      );
+    case "cd":
+      return (
+        <svg className={common} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+          <path d="M17 18h1" /><path d="M12 18h1" /><path d="M7 18h1" />
+        </svg>
+      );
+    case "catalogo":
+      return (
+        <svg className={common} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+          <path d="M3 6h18" /><path d="M16 10a4 4 0 0 1-8 0" />
+        </svg>
+      );
+    case "auditoria":
+      return (
+        <svg className={common} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
+        </svg>
+      );
     case "pedidos":
       return (
         <svg className={common} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -414,6 +444,9 @@ export default function DashboardPage() {
       }
       if (!meRes.ok) throw new Error(meRes.json && typeof meRes.json === "object" && "error" in meRes.json ? String(meRes.json.error) : "Erro ao carregar perfil");
       const m = meRes.json as MeResponse;
+      m.email = data.session?.user?.email ?? null;
+      const fullName = data.session?.user?.user_metadata?.full_name;
+      m.nome = typeof fullName === "string" && fullName.trim() ? fullName.trim() : null;
       setMe(m);
 
       if (m.fornecedor_id) {
@@ -486,13 +519,15 @@ export default function DashboardPage() {
       router.replace("/seller/dashboard");
       return;
     }
-    if (me.role_base !== "owner" && me.role_base !== "admin") {
+    if (me.role_base !== "owner" && me.role_base !== "admin" && me.role_base !== "operacional") {
       router.replace("/login");
     }
   }, [loading, me, router]);
 
   const isAdmin = me?.role_base === "owner" || me?.role_base === "admin";
-  const roleLabel = me?.role_base === "owner" ? "Proprietário" : me?.role_base === "admin" ? "Admin" : me?.role_base ?? "—";
+  const isOperacional = me?.role_base === "operacional";
+  const nomeExibicao = me?.nome ?? (me?.email ? toTitleCase(me.email.split("@")[0].replace(/[._-]+/g, " ")) : null);
+  const roleLabel = me?.role_base === "owner" ? "Proprietário" : me?.role_base === "admin" ? "Admin" : isOperacional ? (nomeExibicao ?? "Colaborador") : me?.role_base ?? "—";
   const isPro = stats?.plano === "pro";
   const dataHojeFmt = new Date().toLocaleDateString("pt-BR", {
     weekday: "long",
@@ -500,7 +535,9 @@ export default function DashboardPage() {
     month: "long",
   });
   const painelContextoLabel =
-    me?.role_base === "owner" ? "Painel do proprietário" : "Painel da organização";
+    me?.role_base === "owner" ? "Painel do proprietário" : isOperacional ? "Seu painel" : "Painel da organização";
+  // "Home" fica de fora dos cards — já está na própria página, card pra ela mesma é redundante.
+  const atalhosOperacional = isOperacional ? linksOperacionalVisiveis(me?.permissoes ?? []).filter((l) => l.href !== "/dashboard") : [];
 
   // ── Alertas urgentes ─────────────────────────────────────────────────────────
   const alertas: { id: string; cor: string; texto: string; sub?: string; acao: string; rota: string }[] = [];
@@ -623,7 +660,10 @@ export default function DashboardPage() {
           isAdmin ? "pb-5" : "pb-[max(1rem,env(safe-area-inset-bottom,0px))] md:pb-5"
         }`}
       >
-        <AdminNav />
+        {/* Papel/permissões ainda não carregaram — mostra menu vazio em vez do completo de
+            owner/admin por padrão (nunca mostrar mais do que o necessário enquanto não sabe
+            quem está logado). */}
+        <AdminNav operacionalRestrito permissoes={[]} />
         <DashboardSkeleton />
       </div>
     );
@@ -650,12 +690,12 @@ export default function DashboardPage() {
   return (
     <div
       className={`bg-[var(--background)] text-[var(--foreground)] app-bg pt-[calc(3.5rem+env(safe-area-inset-top,0px))] md:pt-14 ${
-        isAdmin
+        isAdmin || isOperacional
           ? "pb-5"
           : "pb-[max(1rem,env(safe-area-inset-bottom,0px))] md:pb-5"
       }`}
     >
-      <AdminNav />
+      <AdminNav operacionalRestrito={me?.role_base === "operacional"} permissoes={me?.permissoes ?? []} />
 
       <div className="dropcore-shell-6xl py-5 md:py-7 space-y-5 md:space-y-6">
         {/* 1. Header — mesmo cartão do painel fornecedor (mobile/desktop) */}
@@ -677,6 +717,37 @@ export default function DashboardPage() {
             </div>
           </div>
         </header>
+
+        {/* 1b. Atalhos do colaborador — só o que o tipo de acesso dele libera */}
+        {isOperacional && (
+          <section aria-label="Suas áreas">
+            <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400 mb-2 px-0.5">
+              Suas áreas
+            </p>
+            {atalhosOperacional.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4 text-sm text-[var(--muted)]">
+                Nenhum acesso liberado ainda. Fale com o administrador da sua organização.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {atalhosOperacional.map((item) => (
+                  <button
+                    key={item.href}
+                    onClick={() => router.push(item.href)}
+                    className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4 flex items-center gap-3 text-left transition-all hover:border-emerald-300 dark:hover:border-emerald-700 hover:shadow-md group"
+                  >
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-950/50">
+                      <AdminNavIcon id={item.icon} />
+                    </div>
+                    <p className="text-sm font-bold text-neutral-900 dark:text-neutral-100 truncate group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
+                      {item.label}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* 1b. Repasses futuros — alerta no início */}
         {isAdmin && stats && (() => {
@@ -1118,7 +1189,9 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {isAdmin && <AdminMobileBottomNav />}
+      {(isAdmin || isOperacional) && (
+        <AdminMobileBottomNav operacionalRestrito={isOperacional} permissoes={me?.permissoes ?? []} />
+      )}
     </div>
   );
 }

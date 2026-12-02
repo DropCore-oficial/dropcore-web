@@ -19,6 +19,7 @@ export async function GET(req: Request) {
       role_base: r.role_base,
       pode_ver_dinheiro: r.pode_ver_dinheiro,
       plano: r.plano,
+      permissoes: r.permissoes,
     },
     { status: 200 },
   );

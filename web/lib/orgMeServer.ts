@@ -14,6 +14,9 @@ export type OrgMeSuccess = {
   role_base: "owner" | "admin" | "operacional" | null;
   pode_ver_dinheiro: boolean | null;
   plano: string;
+  /** Só preenchido quando `role_base === "operacional"` — permissões do `org_access_types`
+   * atribuído a ele. Owner/admin não dependem disso (sempre acesso completo). */
+  permissoes: string[];
 };
 
 export type OrgMeFailure = { ok: false; error: string; httpStatus: number };
@@ -63,7 +66,7 @@ export async function resolveOrgMe(req: Request): Promise<OrgMeSuccess | OrgMeFa
      */
     const { data: rows, error: mErr } = await sbAdmin
       .from("org_members")
-      .select("org_id, fornecedor_id, role_base, pode_ver_dinheiro")
+      .select("org_id, fornecedor_id, role_base, pode_ver_dinheiro, access_type_id")
       .eq("user_id", user.id)
       .order("org_id", { ascending: true });
 
@@ -81,6 +84,7 @@ export async function resolveOrgMe(req: Request): Promise<OrgMeSuccess | OrgMeFa
         role_base: null,
         pode_ver_dinheiro: null,
         plano: "starter",
+        permissoes: [],
       };
     }
 
@@ -99,12 +103,24 @@ export async function resolveOrgMe(req: Request): Promise<OrgMeSuccess | OrgMeFa
         role_base: null,
         pode_ver_dinheiro: null,
         plano: "starter",
+        permissoes: [],
       };
     }
 
     const { data: org } = await sbAdmin.from("orgs").select("plano").eq("id", member.org_id).maybeSingle();
 
     const roleBase = (member.role_base ?? null) as OrgMeSuccess["role_base"];
+
+    let permissoes: string[] = [];
+    if (roleBase === "operacional" && member.access_type_id) {
+      const { data: tipo } = await sbAdmin
+        .from("org_access_types")
+        .select("permissoes")
+        .eq("id", member.access_type_id)
+        .eq("org_id", member.org_id)
+        .maybeSingle();
+      permissoes = (tipo?.permissoes as string[] | null) ?? [];
+    }
 
     return {
       ok: true,
@@ -115,6 +131,7 @@ export async function resolveOrgMe(req: Request): Promise<OrgMeSuccess | OrgMeFa
       role_base: roleBase,
       pode_ver_dinheiro: member.pode_ver_dinheiro ?? null,
       plano: org?.plano ?? "starter",
+      permissoes,
     };
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Erro inesperado";
