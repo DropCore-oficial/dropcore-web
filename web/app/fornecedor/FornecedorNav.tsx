@@ -78,7 +78,11 @@ function IconShoppingBag({ active }: { active: boolean }) {
 type NavKey = "dashboard" | "produtos" | "pedidos" | "cd" | "cadastro" | "integracoes" | "meus-pedidos-ml";
 
 /** Só mobile agora — desktop mostra as categorias direto na barra, sem "Mais". */
-const NAV_MAIS_MENU_KEYS_MOBILE = ["cd", "integracoes", "meus-pedidos-ml", "cadastro"] as const satisfies readonly NavKey[];
+const NAV_MAIS_MENU_KEYS_MOBILE = ["pedidos", "meus-pedidos-ml", "integracoes", "cadastro"] as const satisfies readonly NavKey[];
+/** Desktop só manda pro "Mais" o que precisa pra manter a barra em 6 pills (5 diretos +
+ * "Mais") — achado ao vivo 2026-12-02: a barra foi desenhada pra caber exatamente 6, um 7º
+ * item direto (mesmo trocando o rótulo pra "Mais", mais curto) ainda estourava a largura. */
+const NAV_MAIS_MENU_KEYS_DESKTOP = ["integracoes", "cadastro"] as const satisfies readonly NavKey[];
 
 export function FornecedorNav({
   active,
@@ -146,6 +150,11 @@ export function FornecedorNav({
       ? activeClass + " bg-emerald-100 dark:bg-emerald-900"
       : inactiveMobile + (mobileMaisOpen ? " bg-[var(--surface-hover)]" : ""));
 
+  const desktopMaisActive = active != null && (NAV_MAIS_MENU_KEYS_DESKTOP as readonly string[]).includes(active);
+  const desktopMaisBtnClass = `flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 border-b-2 -mb-px relative ${
+    desktopMaisActive ? activeClass + " hover:bg-emerald-100 dark:hover:bg-emerald-900" : inactiveDesktop
+  }`;
+
   return (
     <>
       <MobileAppBar
@@ -159,27 +168,23 @@ export function FornecedorNav({
             <div className="flex shrink-0 items-center gap-0.5">
               <Link href="/fornecedor/dashboard" className={linkClass("dashboard")}>
                 <IconHome active={active === "dashboard"} />
-                Dashboard
+                Home
               </Link>
               <Link href="/fornecedor/produtos" className={linkClass("produtos")}>
                 <IconPackage active={active === "produtos"} />
                 Produtos
               </Link>
-              <Link href="/fornecedor/pedidos" className={linkClass("pedidos")}>
-                <IconTruck active={active === "pedidos"} />
-                Pedidos
-              </Link>
               <Link href="/fornecedor/cd" className={linkClass("cd")}>
                 <IconWarehouse active={active === "cd"} />
                 Centro de Distribuição
               </Link>
-              <Link href="/fornecedor/integracoes-marketplace" className={linkClass("integracoes")}>
-                <IconPlug active={active === "integracoes"} />
-                Integrações
+              <Link href="/fornecedor/pedidos" className={linkClass("pedidos")}>
+                <IconTruck active={active === "pedidos"} />
+                Pedidos
               </Link>
-              <Link href="/fornecedor/cadastro" className={linkClass("cadastro")}>
-                <IconCadastro active={active === "cadastro"} />
-                Cadastro
+              <Link href="/fornecedor/meus-pedidos-ml" className={linkClass("meus-pedidos-ml")}>
+                <IconShoppingBag active={active === "meus-pedidos-ml"} />
+                Meus Pedidos
               </Link>
               <div className="relative shrink-0" ref={desktopMaisRef}>
                 <button
@@ -187,7 +192,7 @@ export function FornecedorNav({
                   onClick={() => setDesktopMaisOpen((v) => !v)}
                   aria-expanded={desktopMaisOpen}
                   aria-haspopup="menu"
-                  className={linkClass("meus-pedidos-ml") + " gap-1.5"}
+                  className={desktopMaisBtnClass}
                 >
                   Mais
                   <svg className={`h-4 w-4 shrink-0 opacity-70 transition-transform duration-200 ${desktopMaisOpen ? "rotate-180" : ""}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -197,17 +202,30 @@ export function FornecedorNav({
                 {desktopMaisOpen && (
                   <div className="absolute right-0 top-full z-[100] mt-1 w-56 rounded-xl border border-[var(--card-border)] bg-[var(--card)] py-1.5 shadow-lg ring-1 ring-[var(--foreground)]/[0.06]" role="menu">
                     <Link
-                      href="/fornecedor/meus-pedidos-ml"
+                      href="/fornecedor/integracoes-marketplace"
                       role="menuitem"
                       onClick={() => setDesktopMaisOpen(false)}
                       className={`mx-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                        active === "meus-pedidos-ml"
+                        active === "integracoes"
                           ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100"
                           : "text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
                       }`}
                     >
-                      <IconShoppingBag active={active === "meus-pedidos-ml"} />
-                      Meus Pedidos
+                      <IconPlug active={active === "integracoes"} />
+                      Integrações
+                    </Link>
+                    <Link
+                      href="/fornecedor/cadastro"
+                      role="menuitem"
+                      onClick={() => setDesktopMaisOpen(false)}
+                      className={`mx-1 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                        active === "cadastro"
+                          ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100"
+                          : "text-[var(--foreground)] hover:bg-[var(--surface-hover)]"
+                      }`}
+                    >
+                      <IconCadastro active={active === "cadastro"} />
+                      Cadastro
                     </Link>
                   </div>
                 )}
@@ -232,30 +250,17 @@ export function FornecedorNav({
             aria-label="Mais opções do fornecedor"
           >
             <Link
-              href="/fornecedor/cd"
+              href="/fornecedor/pedidos"
               role="menuitem"
               className={`mx-2 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition-colors ${
-                active === "cd"
+                active === "pedidos"
                   ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100"
                   : "text-[var(--foreground)] hover:bg-[var(--surface-hover)] active:bg-[var(--surface-hover)]"
               }`}
               onClick={() => setMobileMaisOpen(false)}
             >
-              <IconWarehouse active={active === "cd"} />
-              Centro de Distribuição
-            </Link>
-            <Link
-              href="/fornecedor/integracoes-marketplace"
-              role="menuitem"
-              className={`mx-2 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition-colors ${
-                active === "integracoes"
-                  ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100"
-                  : "text-[var(--foreground)] hover:bg-[var(--surface-hover)] active:bg-[var(--surface-hover)]"
-              }`}
-              onClick={() => setMobileMaisOpen(false)}
-            >
-              <IconPlug active={active === "integracoes"} />
-              Integrações
+              <IconTruck active={active === "pedidos"} />
+              Pedidos
             </Link>
             <Link
               href="/fornecedor/meus-pedidos-ml"
@@ -269,6 +274,19 @@ export function FornecedorNav({
             >
               <IconShoppingBag active={active === "meus-pedidos-ml"} />
               Meus Pedidos
+            </Link>
+            <Link
+              href="/fornecedor/integracoes-marketplace"
+              role="menuitem"
+              className={`mx-2 flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium transition-colors ${
+                active === "integracoes"
+                  ? "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/50 dark:text-emerald-100"
+                  : "text-[var(--foreground)] hover:bg-[var(--surface-hover)] active:bg-[var(--surface-hover)]"
+              }`}
+              onClick={() => setMobileMaisOpen(false)}
+            >
+              <IconPlug active={active === "integracoes"} />
+              Integrações
             </Link>
             <Link
               href="/fornecedor/cadastro"
@@ -297,9 +315,9 @@ export function FornecedorNav({
             <IconPackage active={active === "produtos"} />
             <span className="truncate text-[10px] font-medium leading-none sm:text-[11px]">Produtos</span>
           </Link>
-          <Link href="/fornecedor/pedidos" className={mobileLinkClass("pedidos")}>
-            <IconTruck active={active === "pedidos"} />
-            <span className="truncate text-[10px] font-medium leading-none sm:text-[11px]">Pedidos</span>
+          <Link href="/fornecedor/cd" className={mobileLinkClass("cd")}>
+            <IconWarehouse active={active === "cd"} />
+            <span className="truncate text-[10px] font-medium leading-none sm:text-[11px]">CD</span>
           </Link>
           <button
             type="button"

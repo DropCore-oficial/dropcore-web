@@ -3123,6 +3123,48 @@ grudado no topo ao rolar. `AppVersionUpdateBanner.tsx` usa o mesmo padrão `fixe
 provavelmente tem o mesmo problema, mas não foi tocado agora (fora de escopo desse achado,
 aparece raro/só durante deploy de versão nova).
 
+**Fila de despacho — aba "Pendências" + "Todos" (2026-12-03)**: a aba "Pedidos pra
+despachar" (`web/app/admin/cd/page.tsx`, dados via `fn_cd_despacho_lista`,
+`web/scripts/create-rpc-cd-despacho-lista-unificada.sql`) só enxergava pedido já em
+`status in ('enviado', 'aguardando_repasse')` — pedido travado antes disso (`bloqueado`,
+`erro_saldo`, `pendente_estoque`, `produto_nao_vinculado`, `anuncio_sem_sku`) de fornecedor
+`opera_no_cd = true` ficava 100% invisível pra funcionária do CD, mesmo com o produto já
+fisicamente conferido no estoque dela (achado 2026-12-03, Sr Stark). Nova função
+`fn_cd_despacho_pendencias_lista(p_org_id, p_status opcional, p_fornecedor_id opcional,
+p_limit, p_offset)` (`web/scripts/add-fn-cd-despacho-pendencias.sql` +
+`fix-fn-cd-despacho-pendencias-seller-nome.sql` + `fix-fn-cd-despacho-pendencias-abas-
+separadas.sql`, histórico de 3 correções na mesma função): lê direto de `pedidos` (não
+`pedido_itens` — pedido `produto_nao_vinculado` pode não ter nenhuma linha de item ainda,
+confirmado ao vivo: nenhum dos 365 reais tinha), join com `fornecedores` (`opera_no_cd`) e
+`sellers` (nome pro título do card — 1ª versão só devolvia `fornecedor_nome`, achado real:
+exibia nome de fornecedor no lugar onde toda outra aba mostra o seller). `p_status = null`
+devolve os 5 tipos juntos (usado pela aba "Todos"); `contagens` sempre calculada sobre o
+conjunto inteiro, igual padrão de `fn_cd_despacho_lista`, pra nenhum badge zerar ao trocar
+de aba. `SECURITY DEFINER`, `REVOKE ALL FROM PUBLIC/anon/authenticated` + `GRANT EXECUTE TO
+service_role`. Índice: `idx_pedidos_org_status` (org_id, status) e `idx_pedidos_fornecedor`
+já existentes cobrem o filtro/join, confirmado com `EXPLAIN ANALYZE` (Index Scan, não Seq
+Scan).
+
+Granularidade e nomes das abas (`Buffer`/`Erro`/`Sem estoque`/`Bloqueado`/`Pra enviar`/
+`Para retirar`/`Enviados`) copiados **exatamente** de `web/app/fornecedor/pedidos/page.tsx`
+(mesma ordem, mesmo label, mesmo ícone) — achado real: 1ª versão tinha "No buffer ML"/"Pra
+postar" (nomes inventados) e uma aba "Pendências" genérica juntando os 5 status, que não
+existe no fornecedor (lá cada status é aba própria). "Fora do catálogo"/"Anúncio sem SKU"
+não têm equivalente no fornecedor (produto nem tem SKU vinculado ainda), label copiado do
+`STATUS_LABEL` de `web/app/admin/pedidos/page.tsx` em vez de inventado. Aba "Todos" (mistura
+pacote + pendência numa lista só, sem paginação própria — é visão geral, não tela de
+trabalho) junta a `fn_cd_despacho_lista` chamada 4× (uma por bucket) com
+`fn_cd_despacho_pendencias_lista(p_status=null)`; cada pacote ganha um campo `bucket`
+sintético (não vem do banco) pra saber qual badge mostrar fora do contexto da aba
+selecionada.
+
+`app/admin/pedidos/page.tsx` (lista geral de pedidos do admin, não é a fila do CD) também
+tinha o mesmo tipo de lacuna: `status = 'bloqueado'` não entrava no agrupamento
+"Pendências" (`ABAS_STATUS.pendencias` em `web/app/api/org/pedidos/route.ts`) nem em
+`STATUS_PILL`/`STATUS_LABEL` — corrigido junto (mesmo commit): `bloqueado` entra no grupo,
+ganha cor vermelha e label "Bloqueado", e a API agora seleciona `motivo_bloqueio` (antes
+nem buscava essa coluna) pra mostrar no tooltip do badge.
+
 ## Liberação automática de devolução — gatilho trocado pra entrega ML + cron nunca agendado (bug achado e corrigido 2026-11-24)
 
 A seção "Liberação automática de saldo em devolução — 48h (2026-10-29)" acima descreve a
@@ -3821,10 +3863,46 @@ o botão Sair). Corrigido movendo só o item novo pra dentro de um dropdown "Mai
 desktop também (mesmo padrão de interação — `useRef` + outside-click + Escape — que o
 `AdminNav` já usa), restaurando os 6 itens diretos na barra.
 
-**Pré-requisito a confirmar no ML, fora do código**: o app "DropCore Fornecedor" no
-DevCenter precisa ter leitura de pedido/envio liberada — até aqui só precisava de leitura
-de anúncio/estoque pra sincronizar. Se faltar escopo, a chamada falha com erro claro (não
-silencioso), não foi confirmado ainda se já está correto.
+**Pré-requisito no ML confirmado e resolvido (2026-12-02)**: o app "DropCore Fornecedor" no
+DevCenter precisava de leitura de pedido/envio liberada (até então só tinha leitura de
+anúncio/estoque) — faltava, causava 403 `PA_UNAUTHORIZED_RESULT_FROM_POLICIES`. Corrigido
+no próprio DevCenter (permissão "Venda e envios de um produto" → Leitura) + fornecedor
+desconectou/reconectou a integração ML (token antigo não ganha escopo novo retroativamente).
+Validado com os 340 pedidos reais do Djulios sincronizando certo depois da correção.
+
+Achado no caminho: `mlGet` (`mercadoLivreApiClient.ts`) engolia qualquer erro HTTP
+(403/404/5xx) e devolvia `null`, indistinguível de "0 resultados" — por isso a 1ª tentativa
+de sync (antes do fornecedor reconectar) mostrava "0 pedidos" sem nenhum erro visível em vez
+do 403 real. Corrigido com uma função nova `mlGetOuFalha` (lança com status+body reais),
+usada só por `mlBuscarIdsPedidosRecentesPorSeller` — `mlGet` em si não foi alterado
+(usado em ~15+ outros lugares, mudar o comportamento dele poderia regredir algo).
+
+**Paridade completa com a tela normal de Pedidos (2026-12-02/03)**, a pedido do Sr Stark
+("toda pagina do pedidos ir para meus pedidos, ficar igual"):
+- Colunas novas: `status_envio_ml` (status do *shipment*, não do pedido — vocabulário
+  próprio do ML, pending/handling/ready_to_ship/shipped/delivered/not_delivered/cancelled),
+  `etiqueta_buscada_em`/`etiqueta_erro` (tentativa e motivo de falha, separado de
+  `etiqueta_pdf_base64` que só guarda sucesso) e `etiqueta_impressa_em` (quando a etiqueta
+  foi efetivamente servida pro fornecedor) — sem esses 3 campos não dava pra distinguir
+  Buffer (ML não liberou) de Pra enviar (liberou, não imprimiu) de Para retirar (já
+  imprimiu), mesma distinção de 3 estados que a tela normal de Pedidos já tem.
+- RPCs novas: `fn_fornecedor_pedido_ml_etiqueta_erro_set`,
+  `fn_fornecedor_pedido_ml_etiqueta_marcar_impressa`,
+  `fn_fornecedor_pedido_ml_etiqueta_get_lote` (batch, pro print em massa).
+- `ingerirPedidoMlDoFornecedor` busca a etiqueta PROATIVAMENTE durante o sync (não espera o
+  fornecedor clicar) pra pedido ainda não despachado e não cancelado — sem isso todo pedido
+  caía em "Buffer" até alguém clicar manualmente.
+- `classificarAba` no front: `status_ml === "cancelled"` sempre vence sobre o status do
+  envio (achado real: 18 pedidos do Djulios tinham `status_ml=cancelled` com
+  `status_envio_ml=delivered` — cancelado depois de entregue — e ficavam escondidos na aba
+  Entregue).
+- Badge de status colorido por aba (igual `STATUS_PILL` da tela normal, antes era sempre a
+  mesma cor), checkbox de impressão em lote desabilitado fora de Pra enviar/Para retirar,
+  caixa explicativa "Aguardando o Mercado Livre liberar a etiqueta" na aba Buffer, tradução
+  PT-BR de status cru da API (`LABEL_STATUS_ENVIO`/`LABEL_STATUS_PEDIDO` — nunca mostrar
+  jargão tipo `ready_to_ship` cru pro fornecedor), skeleton de carregamento, paginação
+  numerada e auto-refresh de 60s (só lê o banco via `fn_fornecedor_pedido_ml_listar`, não
+  bate na API do ML, sem custo extra).
 
 ## Pendências conhecidas
 

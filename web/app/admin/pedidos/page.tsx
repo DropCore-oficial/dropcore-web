@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 /** Grupo de abas da tela — mesmo tratamento de fornecedor/seller. */
 const ABAS = [
   { key: "todos", label: "Todos", statuses: null as string[] | null, Icon: IconClipboard, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
-  { key: "pendencias", label: "Pendências", statuses: ["produto_nao_vinculado", "anuncio_sem_sku", "erro_saldo", "pendente_estoque"], Icon: IconAjuste, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
+  { key: "pendencias", label: "Pendências", statuses: ["produto_nao_vinculado", "anuncio_sem_sku", "erro_saldo", "pendente_estoque", "bloqueado"], Icon: IconAjuste, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
   { key: "buffer", label: "Buffer", statuses: ["enviado"], Icon: IconClock, bufferMl: "somente" as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
   { key: "pra_enviar", label: "Pra enviar", statuses: ["enviado"], Icon: IconBox, bufferMl: "excluir" as "somente" | "excluir" | null, etiquetaImpressa: "excluir" as "somente" | "excluir" | null },
   { key: "retirada", label: "Para retirar", statuses: ["enviado"], Icon: IconPackage, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: "somente" as "somente" | "excluir" | null },
@@ -98,6 +98,7 @@ type Pedido = {
   nome_produto?: string | null;
   valor_total: number;
   status: string;
+  motivo_bloqueio?: string | null;
   cancelado_motivo?: string | null;
   criado_em: string;
   seller_nome?: string;
@@ -129,6 +130,7 @@ const btnDangerCompactClass =
 // Status = informação, não ação: sem borda (borda é a assinatura visual de botão nesta
 // tela), fundo suave + bolinha (bg-current) na cor do texto em vez de pílula com contorno.
 const STATUS_PILL: Record<string, string> = {
+  bloqueado: "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300",
   enviado: cn(AMBER_PREMIUM_TEXT_PRIMARY, "bg-[#fffbeb] dark:bg-amber-950/50"),
   aguardando_repasse: "bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300",
   entregue: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300",
@@ -145,6 +147,7 @@ const STATUS_PILL: Record<string, string> = {
   pendente_estoque: "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300",
 };
 const STATUS_LABEL: Record<string, string> = {
+  bloqueado: "Bloqueado",
   enviado: "Enviado (bloqueado)",
   aguardando_repasse: "Aguard. repasse",
   entregue: "Entregue",
@@ -185,6 +188,9 @@ function statusLabelPedido(p: Pedido): string {
 function statusTitlePedido(p: Pedido): string | undefined {
   if (p.status === "cancelado" && p.cancelado_motivo === "ml_sem_sync") {
     return "O Mercado Livre cancelou este pedido antes da postagem (etiqueta nunca liberada). Saldo bloqueado já foi estornado automaticamente pro seller.";
+  }
+  if (p.status === "bloqueado") {
+    return p.motivo_bloqueio ?? "Pendência do seller ou do fornecedor — resolve sozinho quando regularizar, ou expira automaticamente.";
   }
   return undefined;
 }

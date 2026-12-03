@@ -1596,10 +1596,30 @@ type MercadoLivreOrderSearchIdsResult = {
   paging?: { total?: number };
 };
 
+/** Igual `mlGet`, mas NUNCA engole erro — `mlGet` devolve `null` em qualquer resposta não-ok
+ * (404, 403 de escopo faltando, 5xx, etc.), o que faz "falha real" e "zero resultado" parecerem
+ * a mesma coisa pra quem chama. Achado ao vivo 2026-12-02: o pull de pedido do fornecedor
+ * (Djulios) reportava "0 pedidos encontrados" quando na verdade a chamada tava falhando —
+ * provavelmente por falta de escopo de leitura de pedido no app do ML — e isso ficava
+ * silencioso. Lança com o status/corpo reais pra quem chama poder mostrar o erro de verdade
+ * em vez de "nenhum pedido". */
+async function mlGetOuFalha<T>(path: string, accessToken: string): Promise<T> {
+  const res = await fetch(`${ML_API_BASE}${path}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const corpo = await res.text().catch(() => "");
+    throw new Error(`Mercado Livre respondeu ${res.status} em ${path}: ${corpo.slice(0, 300) || "(sem corpo)"}`);
+  }
+  return (await res.json()) as T;
+}
+
 /** Só os ids de pedido num período, via `/orders/search` (mesma fonte de verdade das outras
  * funções deste arquivo) — usado pro pull manual ("Atualizar") de quem ainda não tem webhook
  * cobrindo histórico, ex. `fornecedorMercadoLivrePedidoIngest.ts`. Detalhe de cada pedido
- * (itens, comprador, etiqueta) busca depois, 1 a 1, via `mlBuscarOrderDetalheBruto`. */
+ * (itens, comprador, etiqueta) busca depois, 1 a 1, via `mlBuscarOrderDetalheBruto`.
+ * Lança (não engole) se o Mercado Livre recusar a chamada — ver `mlGetOuFalha`. */
 export async function mlBuscarIdsPedidosRecentesPorSeller(
   ctx: MercadoLivreAuthContext,
   dateFromIso: string,
@@ -1609,7 +1629,7 @@ export async function mlBuscarIdsPedidosRecentesPorSeller(
   let offset = 0;
   const ids: string[] = [];
   for (let pagina = 0; pagina < maxPaginas; pagina++) {
-    const json = await mlGet<MercadoLivreOrderSearchIdsResult>(
+    const json = await mlGetOuFalha<MercadoLivreOrderSearchIdsResult>(
       `/orders/search?seller=${ctx.mlUserId}&order.date_created.from=${encodeURIComponent(dateFromIso)}&order.date_created.to=${encodeURIComponent(dateToIso)}&limit=50&offset=${offset}`,
       ctx.accessToken
     );

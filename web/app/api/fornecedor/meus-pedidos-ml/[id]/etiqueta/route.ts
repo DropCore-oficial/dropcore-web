@@ -9,7 +9,7 @@ import { NextResponse } from "next/server";
 import { PDFDocument } from "pdf-lib";
 import { getFornecedorContextFromBearer } from "@/lib/fornecedorAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { buscarEGravarEtiquetaFornecedor } from "@/lib/fornecedorMercadoLivrePedidoIngest";
+import { buscarEGravarEtiquetaFornecedor, marcarEtiquetaImpressaFornecedor } from "@/lib/fornecedorMercadoLivrePedidoIngest";
 import { desenharInfoPedidoNaEtiqueta, type ItemInfoEtiqueta } from "@/lib/etiquetaInfoPagePdf";
 
 export const runtime = "nodejs";
@@ -63,6 +63,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       criado_em: data.criado_em_ml ?? new Date().toISOString(),
       itens: data.itens ?? [],
     });
+
+    await marcarEtiquetaImpressaFornecedor({ fornecedorId: ctx.fornecedor_id, marketplaceNumero: data.marketplace_numero });
 
     const out = await doc.save();
     return new NextResponse(Buffer.from(out), {

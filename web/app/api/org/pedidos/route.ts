@@ -41,7 +41,7 @@ function toNum(v: unknown): number {
 /** Grupo de abas da tela (mesma lógica de fornecedor/seller) — cada chave cobre vários
  * status reais de uma vez. */
 const ABAS_STATUS: Record<string, string[]> = {
-  pendencias: ["produto_nao_vinculado", "anuncio_sem_sku", "erro_saldo", "pendente_estoque"],
+  pendencias: ["produto_nao_vinculado", "anuncio_sem_sku", "erro_saldo", "pendente_estoque", "bloqueado"],
   pra_enviar: ["enviado"],
   enviados: ["aguardando_repasse"],
   devolucao: ["em_devolucao", "devolvido", "devolucao_sem_fornecedor", "devolucao_nao_procede", "troca_em_andamento", "troca_concluida"],
@@ -136,7 +136,7 @@ export async function GET(req: Request) {
     let query = supabaseAdmin
       .from("pedidos")
       .select(
-        "id, seller_id, fornecedor_id, sku_id, nome_produto, marketplace_numero, preco_venda, valor_fornecedor, valor_dropcore, valor_total, status, cancelado_motivo, ledger_id, criado_em, e_teste, canal_venda, etiqueta_pdf_url, etiqueta_pdf_base64, pedido_origem_troca_id, pedido_reposicao_id",
+        "id, seller_id, fornecedor_id, sku_id, nome_produto, marketplace_numero, preco_venda, valor_fornecedor, valor_dropcore, valor_total, status, motivo_bloqueio, cancelado_motivo, ledger_id, criado_em, e_teste, canal_venda, etiqueta_pdf_url, etiqueta_pdf_base64, pedido_origem_troca_id, pedido_reposicao_id",
         { count: "exact" }
       )
       .eq("org_id", org_id)

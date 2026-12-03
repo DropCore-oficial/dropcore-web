@@ -9,6 +9,9 @@ import { ModalOverlay } from "@/components/ui/ModalOverlay";
 import { MODAL_PANEL_BODY_CLASS } from "@/lib/modalOverlay";
 import { CD_BAIXA_MOTIVOS, cdBaixaMotivoLabel } from "@/lib/cdBaixaMotivos";
 import { AMBER_PREMIUM_TEXT_PRIMARY } from "@/lib/amberPremium";
+import { INFO_PREMIUM_TEXT_PRIMARY } from "@/lib/semanticPremium";
+import { IconClipboard, IconClock, IconAjuste, IconEstoqueVazio, IconLock, IconBox, IconPackage, IconArrowRight } from "@/components/seller/Icons";
+import { useDragScroll } from "@/lib/useDragScroll";
 import { cn } from "@/lib/utils";
 
 type Fornecedor = { id: string; nome: string };
@@ -86,6 +89,44 @@ type PacoteDespacho = {
   multi_fornecedor: boolean;
   valor_dropcore_total: number;
   pernas: PacotePerna[];
+  /** Só vem preenchido na aba "Todos" (mistura os 4 buckets) — pra saber qual badge mostrar
+   * em cada pacote sem depender da aba selecionada. */
+  bucket?: "buffer" | "pra_enviar" | "retirada" | "enviados";
+};
+
+/** Pedido bloqueado/erro_saldo/pendente_estoque/produto_nao_vinculado/anuncio_sem_sku de
+ * fornecedor que opera no CD — ainda não despachável, só visibilidade (ver
+ * fn_cd_despacho_pendencias_lista). Pode nem ter SKU casado ainda, por isso não tem
+ * "pernas"/itens como PacoteDespacho. */
+type PendenciaDespacho = {
+  pedido_id: string;
+  seller_id: string | null;
+  seller_nome: string | null;
+  fornecedor_id: string | null;
+  fornecedor_nome: string | null;
+  nome_produto: string | null;
+  marketplace_numero: string | null;
+  valor_total: number | null;
+  status: string;
+  motivo_bloqueio: string | null;
+  criado_em: string;
+};
+
+// Mesmo texto e mesma cor de app/admin/pedidos.tsx (STATUS_LABEL/STATUS_PILL) pros mesmos 5
+// status — não inventar rótulo nem cor nova aqui, é a mesma tela de admin.
+const PENDENCIA_STATUS_LABEL: Record<string, string> = {
+  bloqueado: "Bloqueado",
+  erro_saldo: "Erro (saldo insuf.)",
+  pendente_estoque: "Aguardando estoque",
+  produto_nao_vinculado: "Fora do catálogo",
+  anuncio_sem_sku: "Anúncio sem SKU",
+};
+const PENDENCIA_STATUS_PILL: Record<string, string> = {
+  bloqueado: "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300",
+  erro_saldo: "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300",
+  pendente_estoque: "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300",
+  produto_nao_vinculado: cn(INFO_PREMIUM_TEXT_PRIMARY, "bg-neutral-100 dark:bg-neutral-800/40"),
+  anuncio_sem_sku: cn(AMBER_PREMIUM_TEXT_PRIMARY, "bg-[#fffbeb] dark:bg-amber-950/50"),
 };
 
 type Movimento = {
@@ -649,13 +690,24 @@ function BaixaManualModal({
   );
 }
 
+// Mesma ordem/granularidade de app/fornecedor/pedidos.tsx (Buffer, Erro, Sem estoque,
+// Bloqueado, Pra enviar, Para retirar, Enviados) — uma aba por status, sem agrupar num
+// "Pendências" genérico que não existe lá. "Fora do catálogo"/"Anúncio sem SKU" não têm
+// posição equivalente no fornecedor (produto nem tem SKU vinculado ainda), ficam no fim.
 const PEDIDOS_SUBABAS = [
-  { key: "buffer", label: "No buffer ML" },
-  { key: "pra_enviar", label: "Pra enviar" },
-  { key: "retirada", label: "Pra postar" },
-  { key: "enviados", label: "Enviados" },
+  { key: "todos", label: "Todos", Icon: IconClipboard },
+  { key: "buffer", label: "Buffer", Icon: IconClock },
+  { key: "erro", label: "Erro", Icon: IconAjuste },
+  { key: "sem_estoque", label: "Sem estoque", Icon: IconEstoqueVazio },
+  { key: "bloqueado", label: "Bloqueado", Icon: IconLock },
+  { key: "pra_enviar", label: "Pra enviar", Icon: IconBox },
+  { key: "retirada", label: "Para retirar", Icon: IconPackage },
+  { key: "enviados", label: "Enviados", Icon: IconArrowRight },
+  { key: "fora_catalogo", label: "Fora do catálogo", Icon: IconAjuste },
+  { key: "anuncio_sem_sku", label: "Anúncio sem SKU", Icon: IconAjuste },
 ] as const;
 type PedidosSubaba = (typeof PEDIDOS_SUBABAS)[number]["key"];
+const PENDENCIA_SUBABAS = new Set<PedidosSubaba>(["erro", "sem_estoque", "bloqueado", "fora_catalogo", "anuncio_sem_sku"]);
 
 const PAGE_SIZE_OPCOES = [10, 20, 50, 100] as const;
 
@@ -683,9 +735,13 @@ function PedidosDespacho({
   authHeaders: () => Promise<Record<string, string>>;
 }) {
   const [subaba, setSubaba] = useState<PedidosSubaba>("pra_enviar");
+  const abasDrag = useDragScroll<HTMLDivElement>();
   const [fornecedorFiltro, setFornecedorFiltro] = useState("");
   const [pacotes, setPacotes] = useState<PacoteDespacho[]>([]);
-  const [abasCount, setAbasCount] = useState<{ buffer: number; pra_enviar: number; retirada: number; enviados: number }>({ buffer: 0, pra_enviar: 0, retirada: 0, enviados: 0 });
+  const [pendencias, setPendencias] = useState<PendenciaDespacho[]>([]);
+  const [abasCount, setAbasCount] = useState<Record<PedidosSubaba, number>>({
+    todos: 0, buffer: 0, pra_enviar: 0, retirada: 0, enviados: 0, erro: 0, sem_estoque: 0, bloqueado: 0, fora_catalogo: 0, anuncio_sem_sku: 0,
+  });
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -708,13 +764,20 @@ function PedidosDespacho({
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error ?? "Erro ao carregar pedidos.");
       setPacotes(Array.isArray(data.pacotes) ? data.pacotes : []);
+      setPendencias(Array.isArray(data.pendencias) ? data.pendencias : []);
       setTotal(typeof data.total === "number" ? data.total : 0);
       if (data.abas) {
         setAbasCount({
+          todos: data.abas.todos ?? 0,
           buffer: data.abas.buffer ?? 0,
           pra_enviar: data.abas.pra_enviar ?? 0,
           retirada: data.abas.retirada ?? 0,
           enviados: data.abas.enviados ?? 0,
+          erro: data.abas.erro ?? 0,
+          sem_estoque: data.abas.sem_estoque ?? 0,
+          bloqueado: data.abas.bloqueado ?? 0,
+          fora_catalogo: data.abas.fora_catalogo ?? 0,
+          anuncio_sem_sku: data.abas.anuncio_sem_sku ?? 0,
         });
       }
       setSelecionados(new Set());
@@ -847,21 +910,38 @@ function PedidosDespacho({
         >
           Atualizar
         </button>
-        {PEDIDOS_SUBABAS.map((s) => (
-          <button
-            key={s.key}
-            type="button"
-            onClick={() => setSubaba(s.key)}
-            className={cn(
-              "rounded-md px-2.5 py-1.5 text-[11px] font-semibold transition-colors",
-              subaba === s.key
-                ? "bg-emerald-600 text-white shadow-sm"
-                : "border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]/10"
-            )}
-          >
-            {s.label} ({abasCount[s.key]})
-          </button>
-        ))}
+      </div>
+
+      {/* Mesma faixa de abas (ícone + label + contagem, scroll horizontal numa linha só,
+          nunca quebra) de app/fornecedor/pedidos.tsx — não misturada com filtro/Atualizar. */}
+      <div
+        ref={abasDrag.ref}
+        onPointerDown={abasDrag.onPointerDown}
+        onClickCapture={abasDrag.onClickCapture}
+        className="dropcore-tabs-scroll flex items-center gap-5 overflow-x-auto border-b border-[var(--card-border)] px-1"
+      >
+        {PEDIDOS_SUBABAS.map((s) => {
+          const ativo = subaba === s.key;
+          return (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => setSubaba(s.key)}
+              className={cn(
+                "-mb-px flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-2.5 pt-1 text-sm font-medium transition-colors",
+                ativo
+                  ? "border-emerald-500 text-emerald-600 dark:text-emerald-400"
+                  : "border-transparent text-[var(--muted)] hover:text-[var(--foreground)]"
+              )}
+            >
+              <s.Icon className="h-4 w-4 shrink-0" />
+              {s.label}{" "}
+              <span className="whitespace-nowrap">
+                (<span className="inline-block min-w-[2ch] text-right tabular-nums">{abasCount[s.key]}</span>)
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {error && <Alert variant="danger">{error}</Alert>}
@@ -870,6 +950,11 @@ function PedidosDespacho({
       {subaba === "buffer" && (
         <p className="text-[12px] text-[var(--muted)]">
           O Mercado Livre ainda não liberou a etiqueta real desses pedidos — o sistema tenta buscar de novo a cada 15min automaticamente. Nada pra fazer aqui ainda, só esperar.
+        </p>
+      )}
+      {PENDENCIA_SUBABAS.has(subaba) && (
+        <p className="text-[12px] text-[var(--muted)]">
+          Pedido travado antes de despachar (saldo do seller, estoque, SKU sem vínculo) — só o seller ou o fornecedor resolve, não dá pra agir aqui. Serve pra você saber por que um produto que já está no CD ainda não sai.
         </p>
       )}
 
@@ -911,19 +996,77 @@ function PedidosDespacho({
 
       {loading ? (
         <p className="text-sm text-[var(--muted)]">Carregando...</p>
-      ) : pacotes.length === 0 ? (
+      ) : subaba === "todos" && pacotes.length === 0 && pendencias.length === 0 ? (
+        <Card padding="lg" className="text-center text-[var(--muted)]">
+          {fornecedoresCd.length === 0 ? "Nenhum fornecedor marcado como CD ainda." : "Nenhum pedido aqui."}
+        </Card>
+      ) : subaba !== "todos" && PENDENCIA_SUBABAS.has(subaba) && pendencias.length === 0 ? (
+        <Card padding="lg" className="text-center text-[var(--muted)]">
+          Nenhuma pendência agora.
+        </Card>
+      ) : subaba !== "todos" && !PENDENCIA_SUBABAS.has(subaba) && pacotes.length === 0 ? (
         <Card padding="lg" className="text-center text-[var(--muted)]">
           {fornecedoresCd.length === 0 ? "Nenhum fornecedor marcado como CD ainda." : "Nenhum pedido aqui."}
         </Card>
       ) : (
+        <>
+        {(subaba === "todos" || PENDENCIA_SUBABAS.has(subaba)) && pendencias.length > 0 && (
+          <div className="space-y-2">
+            {pendencias.map((p) => (
+              <article key={p.pedido_id} className="rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-3.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium text-[var(--foreground)]">
+                      {p.seller_nome ?? "—"} <span className="text-neutral-500">· {p.nome_produto ?? "—"}</span>
+                    </p>
+                    <p className="mt-0.5 text-xs text-neutral-500">{formatDateTime(p.criado_em)}</p>
+                  </div>
+                  <span
+                    className={cn(
+                      "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium",
+                      PENDENCIA_STATUS_PILL[p.status] ?? "bg-neutral-100 text-[var(--muted)] dark:bg-neutral-800"
+                    )}
+                  >
+                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+                    {PENDENCIA_STATUS_LABEL[p.status] ?? p.status}
+                  </span>
+                </div>
+                <dl className="mt-2.5 grid grid-cols-2 gap-2 text-sm">
+                  <div>
+                    <dt className="text-xs text-neutral-500">Fornecedor</dt>
+                    <dd className="font-medium">{p.fornecedor_nome ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-neutral-500">Valor</dt>
+                    <dd className="font-medium">{p.valor_total != null ? formatMoney(p.valor_total) : "—"}</dd>
+                  </div>
+                  {p.marketplace_numero && (
+                    <div>
+                      <dt className="text-xs text-neutral-500">Pedido marketplace</dt>
+                      <dd className="font-mono text-xs">{p.marketplace_numero}</dd>
+                    </div>
+                  )}
+                  {p.motivo_bloqueio && (
+                    <div className="col-span-2">
+                      <dt className="text-xs text-neutral-500">Motivo</dt>
+                      <dd>{p.motivo_bloqueio}</dd>
+                    </div>
+                  )}
+                </dl>
+              </article>
+            ))}
+          </div>
+        )}
+        {(subaba === "todos" || !PENDENCIA_SUBABAS.has(subaba)) && pacotes.length > 0 && (
         <div className="space-y-2">
           {pacotes.map((pacote) => {
+            const efetivoBucket = pacote.bucket ?? subaba;
             const badge =
-              subaba === "buffer"
+              efetivoBucket === "buffer"
                 ? { label: "Etiqueta em buffer (ML)", className: "bg-violet-100 text-violet-900 dark:bg-violet-950/40 dark:text-violet-300" }
-                : subaba === "enviados"
+                : efetivoBucket === "enviados"
                   ? { label: "Postado", className: "bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300" }
-                  : subaba === "retirada"
+                  : efetivoBucket === "retirada"
                     ? { label: "Etiqueta impressa", className: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300" }
                     : { label: "Aguardando postagem", className: cn(AMBER_PREMIUM_TEXT_PRIMARY, "bg-[#fffbeb] dark:bg-amber-950/50") };
             return (
@@ -938,7 +1081,7 @@ function PedidosDespacho({
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2">
-                    {(subaba === "pra_enviar" || subaba === "retirada") && (
+                    {subaba !== "todos" && (efetivoBucket === "pra_enviar" || efetivoBucket === "retirada") && (
                       <input
                         type="checkbox"
                         checked={selecionados.has(pacote.pack_key)}
@@ -1019,7 +1162,7 @@ function PedidosDespacho({
                   ))}
                 </div>
 
-                {subaba === "retirada" && (
+                {efetivoBucket === "retirada" && (
                   <div className="mt-2.5 flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:justify-end">
                     <button
                       type="button"
@@ -1035,43 +1178,48 @@ function PedidosDespacho({
             );
           })}
         </div>
+        )}
+        </>
       )}
 
-      {!loading && pacotes.length > 0 && (
+      {!loading && (subaba === "todos" ? pacotes.length + pendencias.length > 0 : PENDENCIA_SUBABAS.has(subaba) ? pendencias.length > 0 : pacotes.length > 0) && (
         <div className="flex flex-col items-center gap-2 pt-1 sm:flex-row sm:justify-between">
           <p className="text-xs text-[var(--muted)]">
-            Total <span className="font-semibold text-[var(--foreground)]">{total}</span> pacote{total !== 1 ? "s" : ""}
+            Total <span className="font-semibold text-[var(--foreground)]">{total}</span>{" "}
+            {subaba === "todos" || PENDENCIA_SUBABAS.has(subaba) ? `pedido${total !== 1 ? "s" : ""}` : `pacote${total !== 1 ? "s" : ""}`}
           </p>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1}
-              aria-label="Página anterior"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              ‹
-            </button>
-            <span className="text-[11px] text-[var(--muted)]">{page}/{totalPaginas}</span>
-            <button
-              type="button"
-              onClick={() => setPage((p) => Math.min(totalPaginas, p + 1))}
-              disabled={page >= totalPaginas}
-              aria-label="Próxima página"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              ›
-            </button>
-            <select
-              value={pageSize}
-              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
-              className="u-input h-8 text-[11px]"
-            >
-              {PAGE_SIZE_OPCOES.map((n) => (
-                <option key={n} value={n}>{n}/página</option>
-              ))}
-            </select>
-          </div>
+          {subaba !== "todos" && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                aria-label="Página anterior"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                ‹
+              </button>
+              <span className="text-[11px] text-[var(--muted)]">{page}/{totalPaginas}</span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPaginas, p + 1))}
+                disabled={page >= totalPaginas}
+                aria-label="Próxima página"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                ›
+              </button>
+              <select
+                value={pageSize}
+                onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                className="u-input h-8 text-[11px]"
+              >
+                {PAGE_SIZE_OPCOES.map((n) => (
+                  <option key={n} value={n}>{n}/página</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       )}
     </div>
