@@ -3904,6 +3904,71 @@ usada só por `mlBuscarIdsPedidosRecentesPorSeller` — `mlGet` em si não foi a
   numerada e auto-refresh de 60s (só lê o banco via `fn_fornecedor_pedido_ml_listar`, não
   bate na API do ML, sem custo extra).
 
+## Nota fiscal pendente — causa real do ML escondida atrás de "buffer" (2026-12-04)
+
+Achado ao vivo (Sr Stark, conferindo pedido a pedido na API real do ML): a aba/badge
+"Buffer" (fornecedor, seller, Meus Pedidos e fila de despacho do CD) misturava duas causas
+bem diferentes por trás de `NOT_PRINTABLE_STATUS` ao buscar a etiqueta — `buffered`
+(fila/capacidade de transportadora do próprio ML, só espera) e **`invoice_pending`** (falta
+o fornecedor emitir a nota fiscal — é AÇÃO, não espera; confirmado num caso real: 8 dias
+parado, 810 tentativas do cron, continua `invoice_pending` porque ninguém emitiu a NF). O
+comentário em `lib/mercadoLivreApiClient.ts` já documentava que o ML **cancela o pedido**
+quando a nota fiscal nunca sai — então deixar isso indistinguível de "só esperar" escondia
+risco real de cancelamento.
+
+Correção: toda função que já calculava `em_buffer` (`status='enviado' and canal_venda=
+'mercado_livre' and sem etiqueta`) ganhou uma condição irmã `nota_fiscal_pendente` lendo
+`pedidos.etiqueta_ml_ultimo_erro ilike '%invoice_pending%'` (coluna já existia, gravada pelo
+cron, nunca tinha sido lida por nenhuma tela) — e `em_buffer` passou a **excluir**
+explicitamente esse caso, pra não contar em dobro. Nova aba "Nota fiscal pendente" (badge
+vermelho, mesma cor de "precisa agir" — erro_saldo/bloqueado) entre Buffer e Erro/Pendências
+em 4 lugares:
+- `fn_fornecedor_pedidos_lista` (`web/scripts/add-nota-fiscal-pendente-fornecedor-pedidos-
+  lista.sql`) — ganhou `p_nota_fiscal` ("somente"/"excluir") e `total_count_nota_fiscal`;
+  "Pra enviar" precisou ganhar `notaFiscal: "excluir"` no front também (antes só excluía
+  buffer, achado real: sem isso a nota fiscal pendente vazava pra "Pra enviar").
+- `fn_seller_pedidos_lista` (mesmo padrão, `add-nota-fiscal-pendente-seller-pedidos-
+  lista.sql`) — aqui a aba fica entre Buffer e Pendências (seller não tem aba "Erro"
+  separada).
+- `fn_fornecedor_pedido_ml_listar` (Meus Pedidos) ganhou a mesma coluna derivada —
+  `classificarAba` no front passou a checar isso antes de cair em "buffer".
+- `fn_cd_despacho_lista` (fila de despacho do CD) — mesma lógica, aplicada na classificação
+  por PACOTE (`bool_or` sobre as pernas) em vez de por pedido; achado ao testar ao vivo que
+  o Djulios (`opera_no_cd=true`) tinha os mesmos pedidos reais aparecendo também aqui.
+
+**Retry dedicado pra "Meus Pedidos"** (`web/lib/etiquetaMlRetryFornecedor.ts` +
+`fn_fornecedor_pedido_ml_retry_candidatos`, `add-fornecedor-pedidos-ml-etiqueta-retry.sql`):
+achado ao vivo que pedido travado em `fornecedor_pedidos_ml` só era rechecado quando o
+fornecedor abria a tela e clicava "Atualizar" — sem cron nenhum por trás, diferente do
+fluxo de `pedidos` que já tem `lib/etiquetaMlRetry.ts` rodando a cada 15min via pg_cron.
+Nova coluna `fornecedor_pedidos_ml.etiqueta_tentativas`, mesmo teto de 1920 (~20 dias) do
+retry de `pedidos` — mesmo buffer do Mercado Envios por trás dos dois, não tem motivo pra
+ser diferente. Diferente do fluxo de seller, aqui **não tem lembrete recorrente de 6h** —
+feature "Meus Pedidos" não tem essa infra e é baixo volume (fase de ajuda, sem cobrança) —
+só 1 notificação pro admin quando o teto bate. Cron único (`/api/cron/etiqueta-ml-retry`)
+roda os dois retries em paralelo agora.
+
+**Notificação "esgotou" só pro admin, nunca pro seller/fornecedor** (pedido explícito do Sr
+Stark: muito seller já pergunta demais sobre o alerta de API existente, não aumentar isso).
+`lib/notifyAdminsEtiquetaMlEsgotada.ts` (tipo `etiqueta_ml_esgotada`) dispara quando a
+tentativa que bate o teto de 1920 acontece — antes disso o pedido só **sumia calado** da
+lista do cron de `pedidos` sem nenhum aviso diferente do lembrete rotineiro, ninguém sabia
+que o sistema tinha desistido de vez. Achado no caminho: o tipo `etiqueta_ml_falha` (já
+existia, já disparava) **nunca aparecia no sino do admin** — faltava no allowlist de
+`lib/notificationContextFilter.ts` (`NOTIFICATION_TIPOS_POR_CONTEXTO.admin`); corrigido
+junto com o `etiqueta_ml_esgotada` novo.
+
 ## Pendências conhecidas
 
+- **SLA de despacho do Mercado Livre nunca funcionou** (achado 2026-12-04, investigando o
+  caso da nota fiscal pendente): `calcularPrazoDespachoPedido` (`lib/pedidoSlaDespacho.ts`)
+  chama `mlBuscarPrevisaoLiberacaoEtiqueta`, que lê `estimated_handling_limit.date` da
+  resposta de `/shipments/{id}/lead_time` — mas esse campo **não existe** na resposta real
+  da API do ML hoje (confirmado ao vivo, inclusive pra pedido 100% normal já com etiqueta: a
+  chamada responde 200 só que sem esse campo, devolve só `null`). Resultado: `pedidos.
+  sla_prazo_despacho` está vazio em **100% dos pedidos de ML no banco**, não só nos
+  travados — o pedido nunca aparece em nenhum alerta de atraso pro canal ML. Catch
+  silencioso (só `console.error`) escondeu isso desde que a função foi escrita. Não corrigido
+  ainda — precisa achar o campo/endpoint certo que o ML usa hoje pra prazo de handling (a
+  resposta real tem `estimated_delivery_time.handling` em horas, não uma data pronta).
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").

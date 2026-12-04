@@ -91,7 +91,7 @@ type PacoteDespacho = {
   pernas: PacotePerna[];
   /** Só vem preenchido na aba "Todos" (mistura os 4 buckets) — pra saber qual badge mostrar
    * em cada pacote sem depender da aba selecionada. */
-  bucket?: "buffer" | "pra_enviar" | "retirada" | "enviados";
+  bucket?: "buffer" | "nota_fiscal" | "pra_enviar" | "retirada" | "enviados";
 };
 
 /** Pedido bloqueado/erro_saldo/pendente_estoque/produto_nao_vinculado/anuncio_sem_sku de
@@ -697,6 +697,7 @@ function BaixaManualModal({
 const PEDIDOS_SUBABAS = [
   { key: "todos", label: "Todos", Icon: IconClipboard },
   { key: "buffer", label: "Buffer", Icon: IconClock },
+  { key: "nota_fiscal", label: "Nota fiscal pendente", Icon: IconAjuste },
   { key: "erro", label: "Erro", Icon: IconAjuste },
   { key: "sem_estoque", label: "Sem estoque", Icon: IconEstoqueVazio },
   { key: "bloqueado", label: "Bloqueado", Icon: IconLock },
@@ -740,7 +741,7 @@ function PedidosDespacho({
   const [pacotes, setPacotes] = useState<PacoteDespacho[]>([]);
   const [pendencias, setPendencias] = useState<PendenciaDespacho[]>([]);
   const [abasCount, setAbasCount] = useState<Record<PedidosSubaba, number>>({
-    todos: 0, buffer: 0, pra_enviar: 0, retirada: 0, enviados: 0, erro: 0, sem_estoque: 0, bloqueado: 0, fora_catalogo: 0, anuncio_sem_sku: 0,
+    todos: 0, buffer: 0, nota_fiscal: 0, pra_enviar: 0, retirada: 0, enviados: 0, erro: 0, sem_estoque: 0, bloqueado: 0, fora_catalogo: 0, anuncio_sem_sku: 0,
   });
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -770,6 +771,7 @@ function PedidosDespacho({
         setAbasCount({
           todos: data.abas.todos ?? 0,
           buffer: data.abas.buffer ?? 0,
+          nota_fiscal: data.abas.nota_fiscal ?? 0,
           pra_enviar: data.abas.pra_enviar ?? 0,
           retirada: data.abas.retirada ?? 0,
           enviados: data.abas.enviados ?? 0,
@@ -952,6 +954,11 @@ function PedidosDespacho({
           O Mercado Livre ainda não liberou a etiqueta real desses pedidos — o sistema tenta buscar de novo a cada 15min automaticamente. Nada pra fazer aqui ainda, só esperar.
         </p>
       )}
+      {subaba === "nota_fiscal" && (
+        <p className="text-[12px] text-[var(--muted)]">
+          Falta o fornecedor emitir a nota fiscal dessa venda — o Mercado Livre não libera a etiqueta sem isso. Não é fila de espera: se a nota fiscal nunca sair, o próprio ML cancela o pedido.
+        </p>
+      )}
       {PENDENCIA_SUBABAS.has(subaba) && (
         <p className="text-[12px] text-[var(--muted)]">
           Pedido travado antes de despachar (saldo do seller, estoque, SKU sem vínculo) — só o seller ou o fornecedor resolve, não dá pra agir aqui. Serve pra você saber por que um produto que já está no CD ainda não sai.
@@ -1064,11 +1071,13 @@ function PedidosDespacho({
             const badge =
               efetivoBucket === "buffer"
                 ? { label: "Etiqueta em buffer (ML)", className: "bg-violet-100 text-violet-900 dark:bg-violet-950/40 dark:text-violet-300" }
-                : efetivoBucket === "enviados"
-                  ? { label: "Postado", className: "bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300" }
-                  : efetivoBucket === "retirada"
-                    ? { label: "Etiqueta impressa", className: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300" }
-                    : { label: "Aguardando postagem", className: cn(AMBER_PREMIUM_TEXT_PRIMARY, "bg-[#fffbeb] dark:bg-amber-950/50") };
+                : efetivoBucket === "nota_fiscal"
+                  ? { label: "Nota fiscal pendente", className: "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300" }
+                  : efetivoBucket === "enviados"
+                    ? { label: "Postado", className: "bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300" }
+                    : efetivoBucket === "retirada"
+                      ? { label: "Etiqueta impressa", className: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300" }
+                      : { label: "Aguardando postagem", className: cn(AMBER_PREMIUM_TEXT_PRIMARY, "bg-[#fffbeb] dark:bg-amber-950/50") };
             return (
               <article
                 key={pacote.pack_key}

@@ -37,6 +37,7 @@ type PedidoRow = {
   comprador_uf?: string | null;
   comprador_fone?: string | null;
   canal_venda?: string | null;
+  nota_fiscal_pendente?: boolean;
 };
 
 const STATUS_FILTER = [
@@ -92,9 +93,15 @@ export async function GET(req: Request) {
     const etiquetaImpressaParam = searchParams.get("etiqueta_impressa")?.trim();
     const etiquetaImpressa = etiquetaImpressaParam === "somente" || etiquetaImpressaParam === "excluir" ? etiquetaImpressaParam : null;
 
+    // 'somente' = só pedido com nota fiscal pendente de emissão (achado 2026-12-04: causa
+    // "invoice_pending" do ML, diferente de buffer comum — é ação do seller/fornecedor, não
+    // espera); 'excluir' = buffer sem misturar nota fiscal; null = sem filtro.
+    const notaFiscalParam = searchParams.get("nota_fiscal")?.trim();
+    const notaFiscal = notaFiscalParam === "somente" || notaFiscalParam === "excluir" ? notaFiscalParam : null;
+
     let data: PedidoRow[] | null = [];
     let pedidosCount = 0;
-    let abas = { todos: 0, pendencias: 0, pra_enviar: 0, buffer: 0, retirada: 0, enviados: 0, devolucao: 0, concluidos: 0, cancelados: 0 };
+    let abas = { todos: 0, pendencias: 0, pra_enviar: 0, buffer: 0, nota_fiscal: 0, retirada: 0, enviados: 0, devolucao: 0, concluidos: 0, cancelados: 0 };
 
     {
       const from = (page - 1) * pageSize;
@@ -113,6 +120,7 @@ export async function GET(req: Request) {
         p_ate: ateValido,
         p_buffer_ml: bufferMl,
         p_etiqueta_impressa: etiquetaImpressa,
+        p_nota_fiscal: notaFiscal,
       });
 
       if (rpcErr) {
@@ -126,6 +134,7 @@ export async function GET(req: Request) {
         total_count_pendencias: number;
         total_count_pra_enviar: number;
         total_count_buffer: number;
+        total_count_nota_fiscal: number;
         total_count_retirada: number;
         total_count_enviados: number;
         total_count_devolucao: number;
@@ -145,6 +154,7 @@ export async function GET(req: Request) {
           total_count_pendencias: _tcp,
           total_count_pra_enviar: _tcpe,
           total_count_buffer: _tcb,
+          total_count_nota_fiscal: _tcnf,
           total_count_retirada: _tcr,
           total_count_enviados: _tce,
           total_count_devolucao: _tcd,
@@ -159,6 +169,7 @@ export async function GET(req: Request) {
         pendencias: contadores?.total_count_pendencias ?? 0,
         pra_enviar: contadores?.total_count_pra_enviar ?? 0,
         buffer: contadores?.total_count_buffer ?? 0,
+        nota_fiscal: contadores?.total_count_nota_fiscal ?? 0,
         retirada: contadores?.total_count_retirada ?? 0,
         enviados: contadores?.total_count_enviados ?? 0,
         devolucao: contadores?.total_count_devolucao ?? 0,

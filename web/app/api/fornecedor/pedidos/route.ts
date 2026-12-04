@@ -42,6 +42,7 @@ type PedidoRow = {
   ledger_id?: string | null;
   pedido_origem_troca_id?: string | null;
   pedido_reposicao_id?: string | null;
+  nota_fiscal_pendente?: boolean;
 };
 
 const STATUS_VALIDOS = [
@@ -122,6 +123,13 @@ export async function GET(req: Request) {
     const etiquetaImpressaParam = searchParams.get("etiqueta_impressa")?.trim();
     const etiquetaImpressa = etiquetaImpressaParam === "somente" || etiquetaImpressaParam === "excluir" ? etiquetaImpressaParam : null;
 
+    // 'somente' = só pedido com nota fiscal pendente de emissão (achado 2026-12-04: causa
+    // "invoice_pending" do ML, bem diferente de buffer comum — é ação do fornecedor, não
+    // espera, e o ML pode cancelar o pedido se a NF nunca sair); 'excluir' = buffer sem
+    // misturar nota fiscal; null = sem filtro.
+    const notaFiscalParam = searchParams.get("nota_fiscal")?.trim();
+    const notaFiscal = notaFiscalParam === "somente" || notaFiscalParam === "excluir" ? notaFiscalParam : null;
+
     // RPC (regra 9): além de ler, ordena priorizando pedido com etiqueta recém-liberada e
     // ainda não impressa — expressão de ordenação (CASE) que o PostgREST não faz direto.
     // Ver fn_fornecedor_pedidos_lista em web/scripts/add-fornecedor-pedidos-aba-retirada.sql.
@@ -136,6 +144,7 @@ export async function GET(req: Request) {
       p_ate: ateValido,
       p_buffer_ml: bufferMl,
       p_etiqueta_impressa: etiquetaImpressa,
+      p_nota_fiscal: notaFiscal,
     });
 
     if (rpcErr) {
@@ -149,6 +158,7 @@ export async function GET(req: Request) {
       total_count_pra_enviar: number;
       total_count_sem_estoque: number;
       total_count_buffer: number;
+      total_count_nota_fiscal: number;
       total_count_retirada: number;
       total_count_erro: number;
       total_count_enviados: number;
@@ -170,6 +180,7 @@ export async function GET(req: Request) {
         total_count_pra_enviar: _tcp,
         total_count_sem_estoque: _tcse,
         total_count_buffer: _tcb,
+        total_count_nota_fiscal: _tcnf,
         total_count_retirada: _tcr,
         total_count_erro: _tcer,
         total_count_enviados: _tce,
@@ -187,6 +198,7 @@ export async function GET(req: Request) {
       bloqueado: contadores?.total_count_bloqueado ?? 0,
       sem_estoque: contadores?.total_count_sem_estoque ?? 0,
       buffer: contadores?.total_count_buffer ?? 0,
+      nota_fiscal: contadores?.total_count_nota_fiscal ?? 0,
       retirada: contadores?.total_count_retirada ?? 0,
       erro: contadores?.total_count_erro ?? 0,
       enviados: contadores?.total_count_enviados ?? 0,

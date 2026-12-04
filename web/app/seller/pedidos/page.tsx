@@ -47,15 +47,16 @@ const btnSecondaryCompactClass =
  * (que a API soma à parte, não vem de `pedidos.status`). O filtro sintético antigo
  * "etiqueta_buffer_ml" não virou aba — a info continua no banner do próprio card. */
 const ABAS = [
-  { key: "todos", label: "Todos", statuses: null as string[] | null, Icon: IconClipboard, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
-  { key: "pendencias", label: "Pendências", statuses: ["bloqueado", "produto_nao_vinculado", "anuncio_sem_sku", "pendente_estoque", "erro_saldo"], Icon: IconAjuste, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
-  { key: "buffer", label: "Buffer", statuses: ["enviado"], Icon: IconClock, bufferMl: "somente" as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
-  { key: "pra_enviar", label: "Pra enviar", statuses: ["enviado"], Icon: IconBox, bufferMl: "excluir" as "somente" | "excluir" | null, etiquetaImpressa: "excluir" as "somente" | "excluir" | null },
-  { key: "retirada", label: "Para retirar", statuses: ["enviado"], Icon: IconPackage, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: "somente" as "somente" | "excluir" | null },
-  { key: "enviados", label: "Enviados", statuses: ["aguardando_repasse"], Icon: IconArrowRight, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
-  { key: "devolucao", label: "Devolução", statuses: ["em_devolucao", "devolvido", "devolucao_sem_fornecedor", "devolucao_nao_procede", "troca_em_andamento", "troca_concluida"], Icon: IconDevolucao, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
-  { key: "concluidos", label: "Concluídos", statuses: ["entregue"], Icon: IconCheck, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
-  { key: "cancelados", label: "Cancelados", statuses: ["cancelado"], Icon: IconX, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null },
+  { key: "todos", label: "Todos", statuses: null as string[] | null, Icon: IconClipboard, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null, notaFiscal: null as "somente" | "excluir" | null },
+  { key: "buffer", label: "Buffer", statuses: ["enviado"], Icon: IconClock, bufferMl: "somente" as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null, notaFiscal: null as "somente" | "excluir" | null },
+  { key: "nota_fiscal", label: "Nota fiscal pendente", statuses: ["enviado"], Icon: IconAjuste, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null, notaFiscal: "somente" as "somente" | "excluir" | null },
+  { key: "pendencias", label: "Pendências", statuses: ["bloqueado", "produto_nao_vinculado", "anuncio_sem_sku", "pendente_estoque", "erro_saldo"], Icon: IconAjuste, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null, notaFiscal: null as "somente" | "excluir" | null },
+  { key: "pra_enviar", label: "Pra enviar", statuses: ["enviado"], Icon: IconBox, bufferMl: "excluir" as "somente" | "excluir" | null, etiquetaImpressa: "excluir" as "somente" | "excluir" | null, notaFiscal: "excluir" as "somente" | "excluir" | null },
+  { key: "retirada", label: "Para retirar", statuses: ["enviado"], Icon: IconPackage, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: "somente" as "somente" | "excluir" | null, notaFiscal: null as "somente" | "excluir" | null },
+  { key: "enviados", label: "Enviados", statuses: ["aguardando_repasse"], Icon: IconArrowRight, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null, notaFiscal: null as "somente" | "excluir" | null },
+  { key: "devolucao", label: "Devolução", statuses: ["em_devolucao", "devolvido", "devolucao_sem_fornecedor", "devolucao_nao_procede", "troca_em_andamento", "troca_concluida"], Icon: IconDevolucao, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null, notaFiscal: null as "somente" | "excluir" | null },
+  { key: "concluidos", label: "Concluídos", statuses: ["entregue"], Icon: IconCheck, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null, notaFiscal: null as "somente" | "excluir" | null },
+  { key: "cancelados", label: "Cancelados", statuses: ["cancelado"], Icon: IconX, bufferMl: null as "somente" | "excluir" | null, etiquetaImpressa: null as "somente" | "excluir" | null, notaFiscal: null as "somente" | "excluir" | null },
 ] as const;
 type AbaKey = (typeof ABAS)[number]["key"];
 
@@ -112,6 +113,10 @@ type Pedido = {
   /** Preenchido só no pedido ORIGINAL de uma troca — aponta pra reposição. */
   pedido_reposicao_id?: string | null;
   pedido_reposicao_marketplace_numero?: string | null;
+  /** ML devolveu causa "invoice_pending" na última tentativa de etiqueta — falta o
+   * fornecedor emitir a nota fiscal, não é fila/capacidade de transportadora (achado
+   * 2026-12-04). Ação, não espera — o ML pode cancelar o pedido se a NF nunca sair. */
+  nota_fiscal_pendente?: boolean;
 };
 
 /** Devolução em aberto desse seller — só pra mostrar se o fornecedor já contestou (achado
@@ -209,6 +214,12 @@ const STATUS_PILL: Record<string, string> = {
 const ML_BUFFER_BADGE_CLASS = "bg-violet-100 text-violet-900 dark:bg-violet-950/40 dark:text-violet-300";
 const ML_BUFFER_SURFACE_TRANSPARENT = "border border-violet-500/40 bg-transparent dark:border-violet-400/45 dark:bg-transparent";
 
+// Nota fiscal pendente é AÇÃO do fornecedor, não espera — mesma cor de "precisa agir"
+// (erro_saldo/bloqueado), não a cor neutra do buffer.
+const NOTA_FISCAL_BADGE_CLASS = "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300";
+const NOTA_FISCAL_TEXT_PRIMARY = "text-red-800 dark:text-red-300";
+const NOTA_FISCAL_SURFACE_TRANSPARENT = "border border-red-500/40 bg-transparent dark:border-red-400/45 dark:bg-transparent";
+
 // Selo de "etiqueta recém-liberada, ainda não impressa" — mesmo pedido que acabou de sair
 // do buffer (ou chegou agora por qualquer caminho) priorizado no topo da lista
 // (fn_seller_pedidos_lista); emerald porque é notícia boa, já pode avisar o fornecedor.
@@ -219,6 +230,8 @@ function etiquetaRecemLiberada(p: Pedido): boolean {
 const ML_BUFFER_SHELL =
   "border border-violet-500/30 bg-violet-500/15 ring-1 ring-violet-500/10 dark:border-violet-400/40 dark:bg-violet-500/12 dark:ring-violet-400/15";
 const ML_BUFFER_TEXT_PRIMARY = "text-violet-900 dark:text-violet-300";
+const NOTA_FISCAL_SHELL =
+  "border border-red-500/30 bg-red-500/15 ring-1 ring-red-500/10 dark:border-red-400/40 dark:bg-red-500/12 dark:ring-red-400/15";
 
 export default function SellerPedidosPage() {
   const router = useRouter();
@@ -229,7 +242,7 @@ export default function SellerPedidosPage() {
   const [devolucoesPendentes, setDevolucoesPendentes] = useState<Devolucao[]>([]);
   const [abaAtiva, setAbaAtiva] = useState<AbaKey>(() => abaFromStatusParam(searchParams.get("status")));
   const [abaContagens, setAbaContagens] = useState<Record<AbaKey, number>>({
-    todos: 0, pendencias: 0, pra_enviar: 0, buffer: 0, retirada: 0, enviados: 0, devolucao: 0, concluidos: 0, cancelados: 0,
+    todos: 0, pendencias: 0, pra_enviar: 0, buffer: 0, nota_fiscal: 0, retirada: 0, enviados: 0, devolucao: 0, concluidos: 0, cancelados: 0,
   });
   const [buscaProdutoInput, setBuscaFornecedorInput] = useState("");
   const [buscaProdutoAplicada, setBuscaFornecedorAplicada] = useState("");
@@ -383,6 +396,7 @@ export default function SellerPedidosPage() {
       if (statuses) params.set("status", statuses.join(","));
       if (abaDef?.bufferMl) params.set("buffer_ml", abaDef.bufferMl);
       if (abaDef?.etiquetaImpressa) params.set("etiqueta_impressa", abaDef.etiquetaImpressa);
+      if (abaDef?.notaFiscal) params.set("nota_fiscal", abaDef.notaFiscal);
       if (buscaProdutoAplicada) params.set("produto", buscaProdutoAplicada);
       const { desde, ate } = periodoParaIntervalo(periodo);
       if (desde) params.set("desde", desde);
@@ -409,6 +423,7 @@ export default function SellerPedidosPage() {
           pendencias: json.abas.pendencias ?? 0,
           pra_enviar: json.abas.pra_enviar ?? 0,
           buffer: json.abas.buffer ?? 0,
+          nota_fiscal: json.abas.nota_fiscal ?? 0,
           retirada: json.abas.retirada ?? 0,
           enviados: json.abas.enviados ?? 0,
           devolucao: json.abas.devolucao ?? 0,
@@ -473,7 +488,11 @@ export default function SellerPedidosPage() {
               const comprador = [p.comprador_nome, p.comprador_cidade, p.comprador_uf].filter(Boolean).join(" · ");
               // Etiqueta em buffer do próprio ML (não é "aguardando postagem" real — ver
               // caixa abaixo) merece badge própria, senão parece que está parado sem motivo.
-              const etiquetaEmBufferMl = p.status === "enviado" && !p.tem_etiqueta && p.canal_venda === "mercado_livre";
+              // Exclui nota fiscal pendente (causa diferente, não é fila do ML).
+              const etiquetaEmBufferMl = p.status === "enviado" && !p.tem_etiqueta && p.canal_venda === "mercado_livre" && !p.nota_fiscal_pendente;
+              // ML devolveu causa "invoice_pending" — falta o fornecedor emitir a nota
+              // fiscal, é ação, não espera (achado 2026-12-04).
+              const faltaNotaFiscal = p.status === "enviado" && !p.tem_etiqueta && p.canal_venda === "mercado_livre" && Boolean(p.nota_fiscal_pendente);
 
     return (
       <>
@@ -486,13 +505,15 @@ export default function SellerPedidosPage() {
                       <span
                         className={cn(
                           "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium",
-                          etiquetaEmBufferMl
-                            ? ML_BUFFER_BADGE_CLASS
-                            : STATUS_PILL[p.status] ?? "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                          faltaNotaFiscal
+                            ? NOTA_FISCAL_BADGE_CLASS
+                            : etiquetaEmBufferMl
+                              ? ML_BUFFER_BADGE_CLASS
+                              : STATUS_PILL[p.status] ?? "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                         )}
                       >
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
-                        {etiquetaEmBufferMl ? "Etiqueta em buffer (ML)" : statusLabel[p.status] ?? p.status}
+                        {faltaNotaFiscal ? "Nota fiscal pendente" : etiquetaEmBufferMl ? "Etiqueta em buffer (ML)" : statusLabel[p.status] ?? p.status}
                       </span>
                       {etiquetaRecemLiberada(p) ? (
                         <span
@@ -598,6 +619,33 @@ export default function SellerPedidosPage() {
                             ? `Previsão de liberação: ${formatDate(p.etiqueta_ml_previsao)}. `
                             : ""}
                           É automático (buffer de transportadora do próprio ML) — não precisa fazer nada.
+                        </span>
+                      </span>
+                    </div>
+                  )}
+
+                  {faltaNotaFiscal && (
+                    <div className={cn(NOTA_FISCAL_SURFACE_TRANSPARENT, "mt-3 flex items-start gap-3 rounded-xl px-3 py-2.5")}>
+                      <span
+                        className={cn(
+                          NOTA_FISCAL_SHELL,
+                          NOTA_FISCAL_TEXT_PRIMARY,
+                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
+                        )}
+                      >
+                        <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                          <circle cx="12" cy="12" r="10" />
+                          <line x1="12" y1="8" x2="12" y2="12" />
+                          <line x1="12" y1="16" x2="12.01" y2="16" />
+                        </svg>
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className={cn(NOTA_FISCAL_TEXT_PRIMARY, "block text-sm font-semibold")}>
+                          Falta o fornecedor emitir a nota fiscal
+                        </span>
+                        <span className="mt-0.5 block text-xs text-[var(--muted)]">
+                          O Mercado Livre não libera a etiqueta sem a nota fiscal dessa venda — isso não resolve
+                          sozinho esperando. Se a nota fiscal nunca sair, o próprio ML cancela o pedido.
                         </span>
                       </span>
                     </div>

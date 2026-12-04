@@ -2,6 +2,7 @@ import { reconciliarCancelamentoPedidoMl } from "@/lib/cancelamentoMlReconciliac
 import { mapWithConcurrency } from "@/lib/mapWithConcurrency";
 import { getValidMercadoLivreAccessToken, mlBuscarEtiquetaPdf, mlBuscarStatusPedido } from "@/lib/mercadoLivreApiClient";
 import { notifyAdminsEtiquetaMlFalha } from "@/lib/notifyAdminsEtiquetaMlFalha";
+import { notifyAdminsEtiquetaMlEsgotada } from "@/lib/notifyAdminsEtiquetaMlEsgotada";
 import { notifySellerPedidoAtencao } from "@/lib/notifySellerPedidoAtencao";
 import { calcularPrazoDespachoPedido } from "@/lib/pedidoSlaDespacho";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -31,6 +32,7 @@ export type EtiquetaMlRetrySummary = {
   obtidas: number;
   pendentes: number;
   alertas_enviados: number;
+  esgotados: number;
   falhas: number;
   cancelados_ml: number;
 };
@@ -72,7 +74,7 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
 
   if (error) {
     console.error("[etiquetaMlRetry] listar:", error.message);
-    return { avaliados: 0, obtidas: 0, pendentes: 0, alertas_enviados: 0, falhas: 0, cancelados_ml: 0 };
+    return { avaliados: 0, obtidas: 0, pendentes: 0, alertas_enviados: 0, esgotados: 0, falhas: 0, cancelados_ml: 0 };
   }
 
   const pedidos = (rows ?? []).filter((p): p is PedidoPendenteEtiquetaMl & { marketplace_numero: string } =>
@@ -81,6 +83,7 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
   let obtidas = 0;
   let pendentes = 0;
   let alertasEnviados = 0;
+  let esgotados = 0;
   let falhas = 0;
   let canceladosMl = 0;
 
@@ -174,7 +177,21 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
       console.error("[etiquetaMlRetry] update tentativas:", pedido.id, updateErr.message);
     }
 
-    if (deveAlertar) {
+    // Tentativa que bate o teto: a query do próximo round já exclui esse pedido (lt
+    // etiqueta_tentativas), então é a ÚLTIMA chance de avisar — manda um aviso DIFERENTE do
+    // lembrete rotineiro (achado 2026-12-04: antes disso o pedido só sumia calado da lista
+    // do cron, sem nenhuma indicação de que o sistema tinha desistido de vez). Só pro
+    // admin, nunca pro seller (pedido do Sr Stark).
+    const esgotouAgora = novasTentativas >= MAX_TENTATIVAS_AUTO_RETRY;
+    if (esgotouAgora) {
+      await notifyAdminsEtiquetaMlEsgotada({
+        org_id: pedido.org_id,
+        pedido_id: pedido.id,
+        marketplace_numero: pedido.marketplace_numero,
+        erro_ml: erroEtiqueta,
+      });
+      esgotados += 1;
+    } else if (deveAlertar) {
       await notifyAdminsEtiquetaMlFalha({ org_id: pedido.org_id, pedido_id: pedido.id, erro_ml: erroEtiqueta });
       await notifySellerPedidoAtencao({
         org_id: pedido.org_id,
@@ -192,6 +209,7 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
     obtidas,
     pendentes,
     alertas_enviados: alertasEnviados,
+    esgotados,
     falhas,
     cancelados_ml: canceladosMl,
   };

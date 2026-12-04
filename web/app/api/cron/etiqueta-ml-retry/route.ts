@@ -3,14 +3,20 @@
  * (Mercado Livre). O webhook só ingere o pedido novo; a etiqueta em si nunca é buscada de
  * novo sem este cron (ver comentário em web/lib/etiquetaMlRetry.ts). Agendamento: Supabase
  * pg_cron a cada 15 min (web/scripts/add-etiqueta-ml-retry-cron.sql).
+ *
+ * Também roda o retry equivalente de "Meus Pedidos" (venda direta do fornecedor na própria
+ * conta ML, `fornecedor_pedidos_ml` — ver web/lib/etiquetaMlRetryFornecedor.ts), achado
+ * 2026-12-04: sem isso, pedido travado em buffer só era rechecado quando o fornecedor abria
+ * a tela manualmente.
  */
 import { NextResponse } from "next/server";
 import { runEtiquetaMlRetry } from "@/lib/etiquetaMlRetry";
+import { runEtiquetaMlRetryFornecedor } from "@/lib/etiquetaMlRetryFornecedor";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 180;
 
 function isAuthorized(req: Request): boolean {
   const secret = process.env.CRON_SECRET?.trim();
@@ -45,8 +51,8 @@ export async function GET(req: Request) {
   }
 
   try {
-    const result = await runEtiquetaMlRetry();
-    return NextResponse.json({ ok: true, ...result });
+    const [result, resultFornecedor] = await Promise.all([runEtiquetaMlRetry(), runEtiquetaMlRetryFornecedor()]);
+    return NextResponse.json({ ok: true, ...result, fornecedor: resultFornecedor });
   } catch (e: unknown) {
     console.error("[cron/etiqueta-ml-retry]", e);
     return NextResponse.json(

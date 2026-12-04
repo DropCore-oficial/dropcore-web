@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { FornecedorNav } from "../FornecedorNav";
-import { IconClipboard, IconClock, IconBox, IconPackage, IconArrowRight, IconCheck, IconX } from "@/components/seller/Icons";
+import { IconClipboard, IconClock, IconBox, IconPackage, IconArrowRight, IconCheck, IconX, IconAjuste } from "@/components/seller/Icons";
 import { useDragScroll } from "@/lib/useDragScroll";
 import { useVisibilityAwareInterval } from "@/lib/useVisibilityAwareInterval";
 import { PedidoCardSkeleton } from "@/components/ui/Skeleton";
@@ -39,6 +39,10 @@ type PedidoMl = {
   tem_etiqueta: boolean;
   etiqueta_tentada: boolean;
   etiqueta_impressa: boolean;
+  /** ML devolveu causa "invoice_pending" na última tentativa de etiqueta — falta o
+   * fornecedor emitir a nota fiscal, não é fila/capacidade de transportadora (achado
+   * 2026-12-04). Ação, não espera — o ML pode cancelar o pedido se a NF nunca sair. */
+  nota_fiscal_pendente: boolean;
   criado_em_ml: string | null;
 };
 
@@ -52,6 +56,7 @@ const btnPrimaryCompactClass =
 const ABAS = [
   { key: "todos", label: "Todos", Icon: IconClipboard },
   { key: "buffer", label: "Buffer", Icon: IconClock },
+  { key: "nota_fiscal", label: "Nota fiscal pendente", Icon: IconAjuste },
   { key: "pra_enviar", label: "Pra enviar", Icon: IconBox },
   { key: "para_retirar", label: "Para retirar", Icon: IconPackage },
   { key: "enviado", label: "Enviado", Icon: IconArrowRight },
@@ -66,6 +71,7 @@ type AbaKey = (typeof ABAS)[number]["key"];
 const ABA_BADGE_CLASS: Record<AbaKey, string> = {
   todos: "bg-neutral-100 text-[var(--muted)] dark:bg-neutral-800",
   buffer: "bg-violet-100 text-violet-900 dark:bg-violet-950/40 dark:text-violet-300",
+  nota_fiscal: "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300",
   pra_enviar: cn(AMBER_PREMIUM_TEXT_PRIMARY, "bg-[#fffbeb] dark:bg-amber-950/50"),
   para_retirar: cn(AMBER_PREMIUM_TEXT_PRIMARY, "bg-[#fffbeb] dark:bg-amber-950/50"),
   enviado: "bg-sky-100 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300",
@@ -74,6 +80,7 @@ const ABA_BADGE_CLASS: Record<AbaKey, string> = {
 };
 
 const ML_BUFFER_TEXT_PRIMARY = "text-violet-900 dark:text-violet-300";
+const NOTA_FISCAL_TEXT_PRIMARY = "text-red-800 dark:text-red-300";
 
 const PAGE_SIZE_OPCOES = [20, 50, 100, 300] as const;
 
@@ -147,7 +154,7 @@ function classificarAba(p: PedidoMl): AbaKey {
   if (s === "delivered") return "entregue";
   if (s === "not_delivered" || s === "cancelled") return "cancelado";
   // pending, handling, ready_to_ship, ou null (sem envio criado ainda) — ainda não despachado
-  if (!p.tem_etiqueta) return "buffer";
+  if (!p.tem_etiqueta) return p.nota_fiscal_pendente ? "nota_fiscal" : "buffer";
   return p.etiqueta_impressa ? "para_retirar" : "pra_enviar";
 }
 
@@ -287,6 +294,7 @@ export default function FornecedorMeusPedidosMlPage() {
     const counts: Record<AbaKey, number> = {
       todos: porPeriodo.length,
       buffer: 0,
+      nota_fiscal: 0,
       pra_enviar: 0,
       para_retirar: 0,
       enviado: 0,
@@ -496,7 +504,11 @@ export default function FornecedorMeusPedidosMlPage() {
                   </div>
                   <span className={cn("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium", ABA_BADGE_CLASS[aba])}>
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
-                    {pedido.status_envio_ml ? labelStatusEnvio(pedido.status_envio_ml) : labelStatusPedido(pedido.status_ml)}
+                    {aba === "nota_fiscal"
+                      ? "Nota fiscal pendente"
+                      : pedido.status_envio_ml
+                        ? labelStatusEnvio(pedido.status_envio_ml)
+                        : labelStatusPedido(pedido.status_ml)}
                   </span>
                 </div>
 
@@ -578,6 +590,48 @@ export default function FornecedorMeusPedidosMlPage() {
                           <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
                             Buffer automático do próprio ML (capacidade de transportadora) — não é um problema seu,
                             só precisa esperar o ML liberar pra conseguir imprimir.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {aba === "nota_fiscal" && (
+                  <div
+                    role="status"
+                    className="relative mt-3 overflow-hidden rounded-xl border border-red-500/40 bg-transparent dark:border-red-400/45"
+                  >
+                    <div
+                      aria-hidden
+                      className="pointer-events-none absolute left-0 top-4 bottom-4 w-1 rounded-r-full bg-red-500/70 dark:bg-red-400/70"
+                    />
+                    <div className="pl-4 pr-3 py-3 sm:pl-5 sm:pr-4 sm:py-3.5">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-red-500/35 bg-red-500/10 dark:border-red-400/40 dark:bg-red-500/12">
+                          <svg
+                            className={cn(NOTA_FISCAL_TEXT_PRIMARY, "h-5 w-5")}
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden
+                          >
+                            <circle cx="12" cy="12" r="10" />
+                            <line x1="12" y1="8" x2="12" y2="12" />
+                            <line x1="12" y1="16" x2="12.01" y2="16" />
+                          </svg>
+                        </span>
+                        <div className="min-w-0">
+                          <p className={cn(NOTA_FISCAL_TEXT_PRIMARY, "text-base font-bold leading-snug tracking-tight")}>
+                            Falta emitir nota fiscal
+                          </p>
+                          <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+                            O Mercado Livre não libera a etiqueta sem a nota fiscal dessa venda — emita a NF no seu
+                            sistema/ERP. Isso não resolve sozinho esperando: se a nota fiscal nunca sair, o próprio
+                            ML cancela o pedido.
                           </p>
                         </div>
                       </div>

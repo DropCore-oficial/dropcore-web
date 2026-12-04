@@ -26,7 +26,7 @@ const PENDENCIA_BUCKET_STATUS: Record<string, string> = {
   fora_catalogo: "produto_nao_vinculado",
   anuncio_sem_sku: "anuncio_sem_sku",
 };
-const PACOTE_BUCKETS = ["buffer", "pra_enviar", "retirada", "enviados"] as const;
+const PACOTE_BUCKETS = ["buffer", "nota_fiscal", "pra_enviar", "retirada", "enviados"] as const;
 const BUCKETS = ["todos", ...PACOTE_BUCKETS, ...Object.keys(PENDENCIA_BUCKET_STATUS)] as const;
 
 type PendenciaRow = {
@@ -71,6 +71,7 @@ export async function GET(req: Request) {
       pack_key: string | null;
       total_count: number;
       total_count_buffer: number;
+      total_count_nota_fiscal: number;
       total_count_pra_enviar: number;
       total_count_retirada: number;
       total_count_enviados: number;
@@ -140,6 +141,7 @@ export async function GET(req: Request) {
       abas: {
         todos:
           (contadores?.total_count_buffer ?? 0) +
+          (contadores?.total_count_nota_fiscal ?? 0) +
           (contadores?.total_count_pra_enviar ?? 0) +
           (contadores?.total_count_retirada ?? 0) +
           (contadores?.total_count_enviados ?? 0) +
@@ -149,6 +151,7 @@ export async function GET(req: Request) {
           (pendenciaContadores?.total_count_fora_catalogo ?? 0) +
           (pendenciaContadores?.total_count_anuncio_sem_sku ?? 0),
         buffer: contadores?.total_count_buffer ?? 0,
+        nota_fiscal: contadores?.total_count_nota_fiscal ?? 0,
         pra_enviar: contadores?.total_count_pra_enviar ?? 0,
         retirada: contadores?.total_count_retirada ?? 0,
         enviados: contadores?.total_count_enviados ?? 0,
