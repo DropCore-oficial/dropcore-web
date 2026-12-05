@@ -885,6 +885,19 @@ R$0 — `mensalidade_valor_travado = 0` nos dois. Sem essa mudança, qualquer se
 travado e add-on ativo pagaria base travada + R$600/700 do add-on em cima, mesmo quando o
 valor travado já deveria ser o preço final combinado.
 
+**Exceção da exceção — fornecedor extra do CD soma em cima da trava (2026-12-04):** o
+"TOTAL final" acima vale pro plano + add-on de IA, mas **não** absorve o adicional de
+fornecedor extra do CD (R$49,90 por vínculo além do 1º, `cdFornecedorExtraAddonPrecos.ts`)
+— esse é cobrança por volume de operação, não preço de plano. Bug achado 2026-12-04:
+Vinz (2 vínculos CD) e Coimbra (3 vínculos) com trava de R$147,90 pagavam só a trava, sem
+o extra. Regra desde então em `gerarMensalidadesCicloOrg.ts`: trava > 0 → `valor = trava +
+cdExtraValor`; trava = 0 → isenção TOTAL, não soma nem o extra do CD (senão a linha
+`pendente` do extra faria o cron de inadimplência bloquear o portal do isento). As 2
+mensalidades de 2026-12 já geradas foram corrigidas direto no banco (Vinz R$197,80,
+Coimbra R$247,70). A tela `/seller/plano` também passou a exibir a trava (> 0) como preço
+do plano do seller, com o breakdown do CD somando em cima dela (`GET /api/seller/me`
+devolve `mensalidade_valor_travado`).
+
 ## `sellers.plano_ciclo`/`plano_ciclo_carencia_fim`/`plano_desconto_tipo`/`plano_desconto_valor` — ciclo de compromisso + desconto do plano principal (2026-11-02)
 
 `web/scripts/add-seller-plano-ciclo-desconto.sql`. Plano Start/Pro ganha ciclo de

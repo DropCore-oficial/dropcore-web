@@ -158,6 +158,10 @@ export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM:
     // 2026-10-01: Galileus/Segatto precisavam de add-on ativo sem cobrança nenhuma — só
     // travar a base e somar o add-on em cima não dava R$0) — o add-on só soma em cima do
     // valor de tabela do plano, nunca em cima de um valor travado.
+    // cdExtraValor é diferente: é cobrança por fornecedor extra vinculado no CD, não faz
+    // parte do valor do plano travado (achado 2026-12-04: Vinz/Coimbra com valor travado
+    // ficavam sem pagar o fornecedor extra do CD que realmente tinham) — soma em cima da
+    // trava também. Exceção: travado = 0 é isenção TOTAL (Galileus/Segatto), não soma nada.
     const valorTravado = (s as { mensalidade_valor_travado?: number | string | null }).mensalidade_valor_travado;
     const addonAtivo = (s as { gestores_ia_addon_ativo?: boolean | null }).gestores_ia_addon_ativo === true;
     const addonValor = addonAtivo ? valorAddonGestoresIaPorPlano(p) : 0;
@@ -180,7 +184,12 @@ export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM:
     const dentroDoCompromisso = planoCiclo !== "mensal" && !!compromissoFim && compromissoFim >= hoje && valorTravadoCiclo != null;
     const valorPlanoFinal = dentroDoCompromisso ? Number(valorTravadoCiclo) : valorComDesconto;
     const cdExtraValor = valorAddonCdFornecedorExtra(qtdFornecedorExtraCobravelPorSeller.get(s.id) ?? 0);
-    const valor = valorTravado != null ? Number(valorTravado) : valorPlanoFinal + addonValor + cdExtraValor;
+    const valor =
+      valorTravado != null
+        ? Number(valorTravado) === 0
+          ? 0
+          : Number(valorTravado) + cdExtraValor
+        : valorPlanoFinal + addonValor + cdExtraValor;
     const diaRaw = (s as { mensalidade_dia_vencimento?: number | null }).mensalidade_dia_vencimento;
     const dia = diaRaw == null ? 10 : clampMensalidadeDiaVencimento(Number(diaRaw));
     // Em trial terminando este mês, vencimento é a data exata do fim do teste, não o dia-âncora

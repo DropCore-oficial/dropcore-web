@@ -35,6 +35,7 @@ type SellerMe = {
   plano_ciclo_carencia_fim?: string | null;
   plano_ciclo_valor_travado?: number | null;
   plano_ciclo_compromisso_fim?: string | null;
+  mensalidade_valor_travado?: number | null;
   gestores_ia_addon_ativo?: boolean;
   cd_fornecedor_extra_count?: number;
   cd_fornecedor_extra_valor_mensal?: number;
@@ -379,6 +380,15 @@ export default function SellerPlanoPage() {
   const planoNc = String(seller?.plano ?? "").trim().toLowerCase();
   const isPro = planoNc === "pro";
 
+  // mensalidade_valor_travado congela o preço do plano do seller de antes de um reajuste
+  // de financial_planos (ex: Pro subiu de 147,90 pra 197,90 em 2026-09-30) — só vale pro
+  // plano em que o seller está hoje, nunca pro outro cartão (que é referência de upgrade).
+  // Travado = 0 é isenção total (não é "preço antigo"), então não entra na exibição.
+  const valorTravadoRaw = seller?.mensalidade_valor_travado != null ? Number(seller.mensalidade_valor_travado) : null;
+  const valorTravado = valorTravadoRaw != null && valorTravadoRaw > 0 ? valorTravadoRaw : null;
+  const precoStartExibido = planoNc === "starter" && valorTravado != null ? valorTravado : precoStart;
+  const precoProExibido = isPro && valorTravado != null ? valorTravado : precoPro;
+
   const cicloAtual = String(seller?.plano_ciclo ?? "mensal").trim().toLowerCase();
   const carenciaFim = seller?.plano_ciclo_carencia_fim ?? null;
   const hojeIso = new Date().toISOString().slice(0, 10);
@@ -491,9 +501,12 @@ export default function SellerPlanoPage() {
             <p className="mt-3 text-sm leading-relaxed text-[var(--muted)]">Resumo, desempenho e operação essencial — catálogo ilimitado.</p>
             <div className="mt-5">
               <p className="text-3xl font-bold tabular-nums tracking-tight text-[var(--foreground)]">
-                {BRL.format(precoStart)}
+                {BRL.format(precoStartExibido)}
                 <span className="text-base font-semibold text-[var(--muted)]">/mês</span>
               </p>
+              {isStarter && valorTravado != null && (
+                <p className="mt-1 text-xs text-[var(--muted)]">Preço do seu plano, mantido de antes do reajuste.</p>
+              )}
             </div>
             <div className="mt-4">
               <p className={pillRef}>Referência mensalidade Start</p>
@@ -508,7 +521,7 @@ export default function SellerPlanoPage() {
             </div>
             {isStarter && (
               <CdAddonBreakdown
-                precoBase={precoStart}
+                precoBase={precoStartExibido}
                 count={cdAddonCount}
                 valorExtra={cdAddonValor}
                 cortesiaCount={cdAddonCortesiaCount}
@@ -533,10 +546,12 @@ export default function SellerPlanoPage() {
             <p className="mt-3 text-sm leading-relaxed text-[var(--muted)]">Tudo do Start + o gestor de IA ADS incluso.</p>
             <div className="mt-5">
               <p className="text-3xl font-bold tabular-nums tracking-tight text-[var(--foreground)]">
-                {BRL.format(precoPro)}
+                {BRL.format(precoProExibido)}
                 <span className="text-base font-semibold text-[var(--muted)]">/mês</span>
               </p>
-              <p className="mt-1 text-xs text-[var(--muted)]">Referência após upgrade</p>
+              <p className="mt-1 text-xs text-[var(--muted)]">
+                {isPro && valorTravado != null ? "Preço do seu plano, mantido de antes do reajuste." : "Referência após upgrade"}
+              </p>
             </div>
             <div className="mt-4 space-y-1.5">
               <p className={pillRef}>
@@ -561,7 +576,7 @@ export default function SellerPlanoPage() {
               )}
               {isPro && (
                 <CdAddonBreakdown
-                  precoBase={precoPro}
+                  precoBase={precoProExibido}
                   count={cdAddonCount}
                   valorExtra={cdAddonValor}
                   cortesiaCount={cdAddonCortesiaCount}

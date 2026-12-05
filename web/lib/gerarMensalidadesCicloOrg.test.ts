@@ -465,4 +465,43 @@ describe("gerarMensalidadesParaOrgCiclo — adicional de fornecedor extra do CD"
       expect.anything()
     );
   });
+
+  it("valor travado (grandfathering) soma o adicional do CD em cima da trava (bug Vinz/Coimbra 2026-12-04)", async () => {
+    const upsertSpy = vi.fn();
+    setupMocks({
+      sellers: [sellerBase({ id: "seller-cd-6", plano: "Pro", mensalidade_valor_travado: 147.9 })],
+      vinculosCd: [
+        { seller_id: "seller-cd-6", vinculado_em: "2026-01-01", cortesia: false, cortesia_ate: null },
+        { seller_id: "seller-cd-6", vinculado_em: "2026-02-01", cortesia: false, cortesia_ate: null },
+      ],
+      upsertSpy,
+    });
+
+    const result = await gerarMensalidadesParaOrgCiclo("org-1", CICLO_FUTURO);
+
+    expect(result.ok).toBe(true);
+    expect(upsertSpy).toHaveBeenCalledWith(
+      [expect.objectContaining({ entidade_id: "seller-cd-6", valor: 147.9 + 49.9 })],
+      expect.anything()
+    );
+  });
+
+  it("valor travado em 0 é isenção total — não cobra nem o adicional do CD", async () => {
+    const upsertSpy = vi.fn();
+    setupMocks({
+      sellers: [sellerBase({ id: "seller-cd-7", plano: "Pro", mensalidade_valor_travado: 0 })],
+      vinculosCd: [
+        { seller_id: "seller-cd-7", vinculado_em: "2026-01-01", cortesia: false, cortesia_ate: null },
+        { seller_id: "seller-cd-7", vinculado_em: "2026-02-01", cortesia: false, cortesia_ate: null },
+      ],
+      upsertSpy,
+    });
+
+    const result = await gerarMensalidadesParaOrgCiclo("org-1", CICLO_FUTURO);
+
+    expect(result.ok).toBe(true);
+    // Nenhuma linha gerada pro isento — linha de R$0 (ou só do CD) viraria `pendente` e o
+    // cron de inadimplência bloquearia o portal de quem devia ficar sempre liberado.
+    expect(upsertSpy).not.toHaveBeenCalled();
+  });
 });
