@@ -3971,6 +3971,79 @@ existia, já disparava) **nunca aparecia no sino do admin** — faltava no allow
 `lib/notificationContextFilter.ts` (`NOTIFICATION_TIPOS_POR_CONTEXTO.admin`); corrigido
 junto com o `etiqueta_ml_esgotada` novo.
 
+## Alertas via WhatsApp (API oficial da Meta) — canal genérico novo (2026-12-04)
+
+Decisão do Sr Stark: hoje só existem 2 canais de notificação (sino in-app + espelho por
+e-mail em `lib/notifyEmail.ts`, não universal — só parte dos ~28 `lib/notify*.ts` chama
+ele). WhatsApp nasce como **3º canal genérico pro sistema inteiro**, infra primeiro,
+auditoria de "quem recebe o quê" feita depois, notificador por notificador, em conjunto com
+o Sr Stark (não decidido de uma vez nesta sessão). Plano completo:
+`.claude/plans/adaptive-jumping-cascade.md` (fora do repo).
+
+**API oficial da Meta (Graph API), não BSP** (Twilio etc.) — mensagem iniciada pela empresa
+fora da janela de 24h de resposta do cliente exige **template pré-aprovado** (categoria
+"Utility"), nunca texto livre proativo.
+
+**Critério de destinatário = igual e-mail, sem opt-in separado** (pedido explícito do Sr
+Stark, 2026-12-04: "igual funciona hoje o e-mail, porém via WhatsApp" — telefone cadastrado
+é a própria autorização, não existe 2º passo de consentimento nem checkbox "quero receber").
+Isso vale pras 3 classes de destinatário:
+- **Fornecedor** — `fornecedores.telefone` (já existia no cadastro, nada novo construído).
+- **Seller** — `sellers.telefone` (já existia no cadastro, nada novo construído).
+- **Admin/colaborador DropCore** — `org_members.telefone` (coluna nova,
+  `add-whatsapp-opt-in-org-members-admin.sql` — nome do script ficou de uma versão anterior
+  com opt-in, mas o campo que sobrou é só `telefone`), 1 linha por colaborador com
+  `role_base in (owner, admin)` e sem `fornecedor_id`/`seller_id` — mesmo recorte que
+  `notifyAdminsEtiquetaMlEsgotada.ts` já usa pra achar quem notificar no sino. Diferente de
+  `sellers`/`fornecedores`, `org_members` nunca teve coluna de perfil pessoal antes (achado
+  ao explorar `app/org/meus-dados/page.tsx` — só editava nome de exibição/senha via
+  Supabase Auth, nada gravado em `org_members`); por isso só essa classe ganhou UI nova —
+  seção "Alerta por WhatsApp" na própria página, telefone **obrigatório** (sem opção de
+  desativar, é alerta operacional interno, não marketing), via
+  `app/api/org/meus-dados/route.ts` (GET/PATCH) chamando `fn_org_member_telefone_set`.
+
+As colunas/funções com "opt_in" no nome (`add-whatsapp-opt-in-sellers-fornecedores.sql`,
+`add-whatsapp-opt-in-org-members-admin.sql`) foram os scripts originais (opt-in explícito
+por classe) — **corrigido na sessão seguinte**
+(`simplifica-whatsapp-sem-opt-in-separado.sql`): removeu `whatsapp_opt_in`/
+`whatsapp_opt_in_em` das 3 tabelas e recriou `fn_whatsapp_destinatario_por_user_id` pra
+devolver só `telefone`. Seguro fazer isso porque nada em produção ainda dependia dessas
+colunas (código novo, nunca deployado) — não repetir esse vaivém depois que o deploy
+acontecer, nessa hora vira migração destrutiva de verdade (regra inegociável 10).
+
+- `fn_whatsapp_destinatario_por_user_id(p_user_id) returns table(telefone text)` — resolve
+  telefone a partir do `user_id`, via `org_members` (mesmo padrão de
+  `notifyFornecedorPedidoParaPostar.ts`, só invertido), testado ao vivo com fornecedor real
+  (Djulios) e devolvendo o telefone certo. `SECURITY DEFINER`, só `service_role`.
+- Tabela nova `whatsapp_mensagens` (`create-whatsapp-mensagens.sql`) — log de envio +
+  correlação com status de entrega que chega depois via webhook (`wamid` da Meta). RLS
+  ligada, sem policy de leitura ampla ainda (só as 2 RPCs abaixo acessam): `fn_whatsapp_
+  mensagem_registrar` (insere) e `fn_whatsapp_mensagem_atualizar_status` (usado pelo
+  webhook, por `wa_message_id`).
+- `lib/whatsappCloudApiClient.ts` — cliente fino da Graph API (`v21.0` fixado, nunca
+  "latest"), só manda mensagem de template. `whatsappCloudApiConfigured` no padrão de
+  `resendConfigured`.
+- `lib/notifyUserWhatsApp.ts` — espelho de `notifyEmail.ts`, mesmo critério (telefone
+  presente = manda), mas por template (`templateName`/`bodyParams` em vez de
+  `titulo`/`mensagem` livres, pois proativo exige template aprovado); falha nunca derruba o
+  fluxo principal, só loga.
+- `app/api/webhooks/whatsapp/route.ts` — GET faz o handshake (`hub.verify_token`); POST
+  valida `x-hub-signature-256` em `lib/whatsappWebhookSignature.ts`. **Diferente do Mercado
+  Pago** (que assina um manifest textual construído a partir de id/ts — ver
+  `lib/mercadoPagoWebhookSignature.ts`): a Meta assina o **corpo bruto inteiro** do POST via
+  HMAC-SHA256 — não reaproveitar a lógica de manifest do MP, só o padrão "ler texto antes de
+  parsear + comparação em tempo constante".
+- Envs novas: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
+  `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` (`.env.example`).
+
+**Ainda não feito** (fases seguintes do plano, dependem de setup manual do Sr Stark no
+Business Manager da Meta — App, número de teste, template aprovado, depois Business
+Verification pra produção): nenhum gatilho real liga a esse canal ainda — infra pronta
+pras 3 classes, mas `notifyUserWhatsApp` não é chamado por nenhum notificador existente. 1º
+piloto real planejado ("nota fiscal pendente") e a auditoria dos ~28 `lib/notify*.ts`
+existentes ficam pra quando o setup manual + decisão de "quem recebe cada alerta"
+estiverem prontos.
+
 ## Pendências conhecidas
 
 - **SLA de despacho do Mercado Livre nunca funcionou** (achado 2026-12-04, investigando o

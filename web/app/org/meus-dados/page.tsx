@@ -31,16 +31,31 @@ export default function OrgMeusDadosPage() {
   const [erroSenha, setErroSenha] = useState<string | null>(null);
   const [senhaAlterada, setSenhaAlterada] = useState(false);
 
+  const [elegivelWhatsapp, setElegivelWhatsapp] = useState(false);
+  const [telefone, setTelefone] = useState("");
+  const [salvandoWhatsapp, setSalvandoWhatsapp] = useState(false);
+  const [erroWhatsapp, setErroWhatsapp] = useState<string | null>(null);
+  const [whatsappSalvo, setWhatsappSalvo] = useState(false);
+
   const carregar = useCallback(async () => {
     const { data } = await supabaseBrowser.auth.getSession();
     const user = data.session?.user;
-    if (!user) {
+    const token = data.session?.access_token;
+    if (!user || !token) {
       router.replace("/login");
       return;
     }
     setEmail(user.email ?? null);
     const fullName = user.user_metadata?.full_name;
     setNome(typeof fullName === "string" ? fullName : "");
+
+    const res = await fetch("/api/org/meus-dados", { headers: { Authorization: `Bearer ${token}` } });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.elegivel_whatsapp) {
+      setElegivelWhatsapp(true);
+      setTelefone(json.telefone ?? "");
+    }
+
     setLoading(false);
   }, [router]);
 
@@ -86,6 +101,33 @@ export default function OrgMeusDadosPage() {
     setNovaSenha("");
     setConfirmarSenha("");
     setSenhaAlterada(true);
+  }
+
+  async function salvarWhatsapp() {
+    setErroWhatsapp(null);
+    setWhatsappSalvo(false);
+
+    const { data } = await supabaseBrowser.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) {
+      setErroWhatsapp("Sessão expirada. Atualize a página.");
+      return;
+    }
+
+    setSalvandoWhatsapp(true);
+    const res = await fetch("/api/org/meus-dados", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ telefone }),
+    });
+    const json = await res.json().catch(() => null);
+    setSalvandoWhatsapp(false);
+
+    if (!res.ok) {
+      setErroWhatsapp(json?.error ?? "Erro ao salvar.");
+      return;
+    }
+    setWhatsappSalvo(true);
   }
 
   if (loading) {
@@ -166,6 +208,36 @@ export default function OrgMeusDadosPage() {
             {senhaAlterada ? <p className={cn(SUCCESS_PREMIUM_TEXT_PRIMARY, "text-xs")}>Senha atualizada.</p> : null}
           </div>
         </div>
+
+        {elegivelWhatsapp ? (
+          <div className="p-5 sm:p-6">
+            <p className="font-medium text-[var(--foreground)]">Alerta por WhatsApp</p>
+            <p className="mt-0.5 text-xs text-[var(--muted)]">
+              Alerta administrativo obrigatório (ex.: nota fiscal pendente, sync travado) — todo owner/admin com
+              telefone cadastrado recebe, sem opção de desativar.
+            </p>
+            <div className="mt-3 max-w-sm">
+              <input
+                value={telefone}
+                onChange={(e) => setTelefone(e.target.value)}
+                placeholder="(11) 98765-4321"
+                className="w-full rounded-md border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-sm text-[var(--foreground)]"
+              />
+            </div>
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void salvarWhatsapp()}
+                disabled={salvandoWhatsapp}
+                className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-50"
+              >
+                {salvandoWhatsapp ? "Salvando..." : "Salvar WhatsApp"}
+              </button>
+              {erroWhatsapp ? <p className={cn(DANGER_PREMIUM_TEXT_PRIMARY, "text-xs")}>{erroWhatsapp}</p> : null}
+              {whatsappSalvo ? <p className={cn(SUCCESS_PREMIUM_TEXT_PRIMARY, "text-xs")}>Preferência salva.</p> : null}
+            </div>
+          </div>
+        ) : null}
       </section>
     </div>
   );
