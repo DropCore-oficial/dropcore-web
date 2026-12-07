@@ -24,6 +24,12 @@ function formatDataBR(ymd: string | null): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+/** Capitaliza o primeiro nome — cadastro tem nome todo em minúsculo (ex. "athos rafael..."). */
+function primeiroNomeCapitalizado(nomeCompleto: string): string {
+  const primeiro = nomeCompleto.trim().split(/\s+/)[0] || "";
+  return primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase();
+}
+
 /** Nome pra personalizar a mensagem ("🚨 Athos, ..."): responsável do seller, senão o nome da loja/empresa. */
 async function nomeParaEntidade(tipo: "seller" | "fornecedor", entidadeId: string): Promise<string> {
   if (tipo === "seller") {
@@ -32,12 +38,10 @@ async function nomeParaEntidade(tipo: "seller" | "fornecedor", entidadeId: strin
       .select("nome, nome_responsavel")
       .eq("id", entidadeId)
       .maybeSingle();
-    const responsavel = data?.nome_responsavel?.trim();
-    const primeiro = (responsavel || data?.nome || "Seller").split(" ")[0];
-    return primeiro;
+    return primeiroNomeCapitalizado(data?.nome_responsavel?.trim() || data?.nome || "Seller");
   }
   const { data } = await supabaseAdmin.from("fornecedores").select("nome").eq("id", entidadeId).maybeSingle();
-  return (data?.nome || "Fornecedor").split(" ")[0];
+  return primeiroNomeCapitalizado(data?.nome || "Fornecedor");
 }
 
 /**
@@ -68,17 +72,20 @@ export async function whatsappMensalidadeVencendo(orgId: string): Promise<void> 
     const userId = await getUserIdParaEntidade(tipo, r.entidade_id as string);
     if (!userId) continue;
 
+    // "dropcore_mensalidade_lembrete" substituiu o "dropcore_mensalidade_vencendo"
+    // original: a Meta recategorizou o 1º texto (com "evite o bloqueio") de UTILITY pra
+    // MARKETING (~8x mais caro). Lembrete de pagamento seco permanece UTILITY.
     const valor = BRL.format(Number(r.valor));
     await notifyUserWhatsApp({
       userId,
       tipo: "mensalidade_vencendo",
-      templateName: "dropcore_mensalidade_vencendo",
+      templateName: "dropcore_mensalidade_lembrete",
       languageCode: LANG,
       bodyParams: [
         await nomeParaEntidade(tipo, r.entidade_id as string),
+        valor,
+        valor,
         formatDataBR(r.vencimento_em as string),
-        valor,
-        valor,
       ],
     });
     await supabaseAdmin.rpc("fn_mensalidade_wa_marcar", { p_id: r.id, p_evento: "vencendo" });
