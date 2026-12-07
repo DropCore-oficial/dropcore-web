@@ -4036,13 +4036,38 @@ acontecer, nessa hora vira migração destrutiva de verdade (regra inegociável 
 - Envs novas: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`,
   `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` (`.env.example`).
 
-**Ainda não feito** (fases seguintes do plano, dependem de setup manual do Sr Stark no
-Business Manager da Meta — App, número de teste, template aprovado, depois Business
-Verification pra produção): nenhum gatilho real liga a esse canal ainda — infra pronta
-pras 3 classes, mas `notifyUserWhatsApp` não é chamado por nenhum notificador existente. 1º
-piloto real planejado ("nota fiscal pendente") e a auditoria dos ~28 `lib/notify*.ts`
-existentes ficam pra quando o setup manual + decisão de "quem recebe cada alerta"
-estiverem prontos.
+**1º caso real ligado: mensalidade (2026-12-07).** O número usado é o OFICIAL do DropCore
+(+55 62 9173-9631, phone_number_id 1203831466153378) — descoberta da sessão: ele já estava
+na Cloud API em modo coexistência (app do celular + API ao mesmo tempo, conexão feita pelo
+Atendro, parceiro com controle total na "Conta de mensagens" DropCore id 4356713827923490
+do portfólio Creative Backstage). Nosso app foi adicionado via `POST /{id}/subscribed_apps`
+(não remove o do Atendro) e o System User ganhou acesso total à conta — ver pegadinhas na
+memória do projeto. Billing: cartão do Sr Stark direto na Meta (~R$0,04/alerta Utility).
+
+Disparos de mensalidade (`lib/notifyMensalidadeWhatsApp.ts`, chamado SÓ pelo cron diário
+`/api/cron/mensalidades-mes`, reagendado pra `0 11 * * *` UTC = 8h BRT em
+`muda-cron-mensalidades-8h-brt.sql` — nunca pelo cron horário de inadimplência, pra alerta
+não sair de madrugada):
+- **vencendo** (template `dropcore_mensalidade_vencendo`): pendente vencendo em ≤3 dias,
+  1 única mensagem por mensalidade (trava `wa_vencendo_enviado_em`).
+- **vencida** (`dropcore_mensalidade_vencida`): toda inadimplente em aberto, cadência
+  escalonada D0 → +3d → +7d → 1x/semana (controles `wa_vencida_envios` +
+  `wa_vencida_ultimo_em`; decisão explícita: nunca diário infinito, pra não derrubar a
+  qualidade do número oficial). 1º aviso independe de quando o cron horário marcou.
+- **resumo pro admin** (`dropcore_inadimplentes_resumo`): 1 mensagem/dia por admin com TODOS
+  os inadimplentes da org (lista + total — decisão explícita: nunca 1 alerta por seller).
+  Trava diária via `fn_whatsapp_ultimo_envio` (RPC de leitura em `whatsapp_mensagens`,
+  tabela pós-regra-9). Marcação de envio via `fn_mensalidade_wa_marcar`
+  (`add-whatsapp-mensalidade-controles.sql`).
+Templates com nome personalizado ({{1}}=primeiro nome), espelhando o formato de cobrança
+que a operação já usava via app terceiro — MENOS a chave PIX estática (deliberado: o CTA
+aponta pro painel, onde o PIX dinâmico do MP confirma e desbloqueia sozinho; chave solta
+quebraria a conciliação automática).
+
+**Ainda pendente**: aprovação dos 4 templates na Meta (submetidos 2026-12-07), auditoria
+dos demais ~28 `lib/notify*.ts` (decidir quem recebe o quê), OTP de login por WhatsApp
+(categoria Autenticação — escopo confirmado pelo Sr Stark, template pré-pronto da Meta,
+~R$0,15/envio), e Fase B (Business Verification com CNPJ pra expandir limites).
 
 ## Pendências conhecidas
 

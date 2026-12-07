@@ -9,6 +9,11 @@ import { gerarMensalidadesParaOrgCiclo } from "@/lib/gerarMensalidadesCicloOrg";
 import { contarInadimplentes, marcarInadimplentes } from "@/lib/inadimplencia";
 import { syncInadimplentesOrgAdminNotifications } from "@/lib/inadimplenciaOrgNotifications";
 import { enviarEmailsMensalidadeVencida, enviarEmailsMensalidadeVencendo } from "@/lib/mensalidadeVencimentoEmail";
+import {
+  whatsappMensalidadeVencendo,
+  whatsappMensalidadeVencida,
+  whatsappResumoInadimplentesAdmins,
+} from "@/lib/notifyMensalidadeWhatsApp";
 import { cicloMesAtualSaoPaulo } from "@/lib/mensalidadeDiaVencimento";
 import { expirarConvitesNaoAceitos } from "@/lib/expirarConvitesNaoAceitos";
 import { syncConvitesExpirandoOrgAdminNotifications } from "@/lib/convitesExpirandoOrgNotifications";
@@ -64,6 +69,11 @@ export async function GET(req: Request) {
       const marcados = await marcarInadimplentes(supabaseAdmin, org_id);
       if (marcados.length) await enviarEmailsMensalidadeVencida(marcados);
       await enviarEmailsMensalidadeVencendo(org_id);
+      // WhatsApp de mensalidade sai SÓ neste cron diário (8h BRT) — nunca no horário de
+      // inadimplência — pra alerta não chegar de madrugada (decisão Sr Stark 2026-12-07).
+      await whatsappMensalidadeVencendo(org_id);
+      await whatsappMensalidadeVencida(org_id);
+      await whatsappResumoInadimplentesAdmins(org_id);
       const inad = await contarInadimplentes(supabaseAdmin, org_id);
       await syncInadimplentesOrgAdminNotifications(supabaseAdmin, org_id, inad);
       const g = await gerarMensalidadesParaOrgCiclo(org_id, ciclo);
