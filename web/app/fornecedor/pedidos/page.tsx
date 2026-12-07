@@ -87,7 +87,7 @@ const STATUS_PILL: Record<string, string> = {
 const ML_BUFFER_BADGE_CLASS = "bg-violet-100 text-violet-900 dark:bg-violet-950/40 dark:text-violet-300";
 const ML_BUFFER_TEXT_PRIMARY = "text-violet-900 dark:text-violet-300";
 
-// Nota fiscal pendente é AÇÃO do fornecedor, não espera — mesma cor de "precisa agir"
+// Nota fiscal pendente é ação do SELLER (NF da venda é dele); pro fornecedor é despacho travado — mesma cor de "precisa agir"
 // (erro_saldo/bloqueado), não a cor neutra do buffer.
 const NOTA_FISCAL_BADGE_CLASS = "bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300";
 const NOTA_FISCAL_TEXT_PRIMARY = "text-red-800 dark:text-red-300";
@@ -147,9 +147,9 @@ type Pedido = {
   pedido_reposicao_id?: string | null;
   pedido_reposicao_marketplace_numero?: string | null;
   /** ML devolveu causa "invoice_pending" na última tentativa de etiqueta — falta o
-   * fornecedor emitir a nota fiscal, não é fila/capacidade de transportadora (achado
-   * 2026-12-04). Ação do fornecedor, não espera — e o ML pode cancelar o pedido se a NF
-   * nunca sair (ver comentário em mercadoLivreApiClient.ts). */
+   * SELLER emitir a nota fiscal (a venda é na conta ML dele; correção 2026-12-07, antes
+   * dizia que a ação era do fornecedor, errado). Pro fornecedor é espera, mas destacado
+   * porque trava o despacho — o ML pode cancelar o pedido se a NF nunca sair. */
   nota_fiscal_pendente?: boolean;
 };
 
@@ -195,7 +195,7 @@ function emBufferMl(p: Pedido): boolean {
   return p.status === "enviado" && !p.tem_etiqueta_oficial && p.canal_venda === "mercado_livre" && !p.nota_fiscal_pendente;
 }
 
-/** Pedido travado não por fila do ML, mas por falta de nota fiscal emitida pelo fornecedor
+/** Pedido travado não por fila do ML, mas por falta de nota fiscal emitida pelo SELLER
  * (causa "invoice_pending" na última tentativa) — é ação, não espera, e o ML pode cancelar
  * o pedido se a NF nunca sair (achado 2026-12-04). Também não entra em seleção em lote. */
 function notaFiscalPendente(p: Pedido): boolean {
@@ -697,7 +697,7 @@ export default function FornecedorPedidosPage() {
                             : p.status !== "enviado"
                               ? "Só pedidos aguardando postagem entram no lote"
                               : notaFiscalPendente(p)
-                                ? "Falta emitir nota fiscal — o Mercado Livre não libera a etiqueta sem isso"
+                                ? "Aguardando nota fiscal do seller — o Mercado Livre não libera a etiqueta sem ela"
                                 : emBufferMl(p)
                                   ? "Etiqueta ainda em buffer do Mercado Livre — não dá pra incluir no lote"
                                   : "Incluir no lote"
@@ -923,11 +923,11 @@ export default function FornecedorPedidosPage() {
                           </span>
                           <div className="min-w-0">
                             <p className={cn(NOTA_FISCAL_TEXT_PRIMARY, "text-base font-bold leading-snug tracking-tight")}>
-                              Falta emitir nota fiscal
+                              Aguardando nota fiscal do seller
                             </p>
                             <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
-                              O Mercado Livre não libera a etiqueta sem a nota fiscal dessa venda — emita a NF no seu
-                              sistema/ERP. Isso não resolve sozinho esperando: se a nota fiscal nunca sair, o próprio
+                              O Mercado Livre não libera a etiqueta sem a nota fiscal dessa venda, e quem emite é o
+                              seller (a venda é na conta dele). Se a nota fiscal nunca sair, o próprio
                               ML cancela o pedido.
                             </p>
                           </div>

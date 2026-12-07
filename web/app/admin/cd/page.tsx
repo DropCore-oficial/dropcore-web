@@ -956,7 +956,7 @@ function PedidosDespacho({
       )}
       {subaba === "nota_fiscal" && (
         <p className="text-[12px] text-[var(--muted)]">
-          Falta o fornecedor emitir a nota fiscal dessa venda — o Mercado Livre não libera a etiqueta sem isso. Não é fila de espera: se a nota fiscal nunca sair, o próprio ML cancela o pedido.
+          Falta o SELLER emitir a nota fiscal dessa venda (a venda é na conta ML dele) — o Mercado Livre não libera a etiqueta sem isso. Não é fila de espera: cobre o seller; se a nota fiscal nunca sair, o próprio ML cancela o pedido.
         </p>
       )}
       {PENDENCIA_SUBABAS.has(subaba) && (

@@ -3923,8 +3923,13 @@ Achado ao vivo (Sr Stark, conferindo pedido a pedido na API real do ML): a aba/b
 "Buffer" (fornecedor, seller, Meus Pedidos e fila de despacho do CD) misturava duas causas
 bem diferentes por trás de `NOT_PRINTABLE_STATUS` ao buscar a etiqueta — `buffered`
 (fila/capacidade de transportadora do próprio ML, só espera) e **`invoice_pending`** (falta
-o fornecedor emitir a nota fiscal — é AÇÃO, não espera; confirmado num caso real: 8 dias
-parado, 810 tentativas do cron, continua `invoice_pending` porque ninguém emitiu a NF). O
+o SELLER emitir a nota fiscal — é AÇÃO, não espera; confirmado num caso real: 8 dias
+parado, 810 tentativas do cron, continua `invoice_pending` porque ninguém emitiu a NF).
+**CORREÇÃO 2026-12-07 (Sr Stark): quem emite a NF é o SELLER, nunca o fornecedor** — a
+venda é na conta ML do seller e o ML exige a NF do CNPJ dele pra liberar a etiqueta; o
+fornecedor só embala e posta. A doc e as telas diziam "fornecedor emitir", errado
+(exceção: /fornecedor/meus-pedidos-ml, venda da conta ML do PRÓPRIO fornecedor — lá a NF
+é dele mesmo e o texto sempre esteve certo). O
 comentário em `lib/mercadoLivreApiClient.ts` já documentava que o ML **cancela o pedido**
 quando a nota fiscal nunca sai — então deixar isso indistinguível de "só esperar" escondia
 risco real de cancelamento.
@@ -4048,8 +4053,17 @@ Disparos de mensalidade (`lib/notifyMensalidadeWhatsApp.ts`, chamado SÓ pelo cr
 `/api/cron/mensalidades-mes`, reagendado pra `0 11 * * *` UTC = 8h BRT em
 `muda-cron-mensalidades-8h-brt.sql` — nunca pelo cron horário de inadimplência, pra alerta
 não sair de madrugada):
-- **vencendo** (template `dropcore_mensalidade_vencendo`): pendente vencendo em ≤3 dias,
-  1 única mensagem por mensalidade (trava `wa_vencendo_enviado_em`).
+- **vencendo** (template `dropcore_mensalidade_lembrete`): CONTAGEM REGRESSIVA nos dias
+  7 → 3 → 2 → 1 → 0 antes do vencimento (`DIAS_LEMBRETE_VENCENDO`; pedido 2026-12-07 —
+  dias 6-4 em silêncio de propósito, pressão diária só na reta final): "daqui a 7 dias"
+  ... "amanhã" → "vence HOJE", embutida na variável da data (sem template novo).
+  `wa_vencendo_enviado_em` virou "último envio" (trava 1x/dia), não mais envio único.
+  A linha "Assinatura" detalha fornecedor extra do CD quando houver
+  (`assinaturaDetalhada`: "R$ 197,90 (plano) + 1 fornecedor extra do CD (R$ 49,90)",
+  recalculado com `qtdFornecedorCdExtraCobravel`; se não bater com o total cobrado,
+  mostra só o total) — vale também pro template de vencida. Quem tem valor 0
+  (fornecedor grátis, seller isento) nem gera linha de mensalidade
+  (guard em `gerarMensalidadesCicloOrg.ts`), então nunca recebe nada.
 - **vencida** (`dropcore_mensalidade_vencida`): toda inadimplente em aberto, cadência
   escalonada D0 → +3d → +7d → 1x/semana (controles `wa_vencida_envios` +
   `wa_vencida_ultimo_em`; decisão explícita: nunca diário infinito, pra não derrubar a
@@ -4063,6 +4077,29 @@ Templates com nome personalizado ({{1}}=primeiro nome), espelhando o formato de 
 que a operação já usava via app terceiro — MENOS a chave PIX estática (deliberado: o CTA
 aponta pro painel, onde o PIX dinâmico do MP confirma e desbloqueia sozinho; chave solta
 quebraria a conciliação automática).
+
+**Alerta de nota fiscal pendente pro seller** (2026-12-07, template
+`dropcore_nota_fiscal_pendente`, `lib/notifySellerNotaFiscalPendente.ts`, cron próprio
+`/api/cron/nota-fiscal-pendente` às 9h BRT = 12:00 UTC em
+`add-cron-nota-fiscal-pendente-9h-brt.sql`): seller com pedido ML `invoice_pending`
+(mesma condição da aba "Nota fiscal pendente") recebe SINO + WHATSAPP, SEM e-mail
+(decisão explícita) — 1 mensagem por seller agrupando todos os pedidos (cap 8 + "e mais
+N"), deadline 12:30 BRT citado no texto, trava 1x/dia via `fn_whatsapp_ultimo_envio`
+(tipo `nota_fiscal_pendente_seller`). Quem emite a NF é o SELLER (ver correção acima).
+
+**Rotina diária de código de devolução** (2026-12-07, template
+`dropcore_devolucao_liberacao_dia` — texto "Opção A" aprovado pelo Sr Stark; a 1ª versão
+em fila `dropcore_devolucao_rotina_diaria` foi descartada por ele ("ficou uma bota"),
+`lib/notifySellerCodigoDevolucaoDiario.ts`, cron
+`/api/cron/codigo-devolucao-diario` às 7:30 BRT = 10:30 UTC em
+`add-cron-codigo-devolucao-730-brt.sql`): TODO seller ativo recebe todo dia, SÓ WhatsApp
+(sem sino/e-mail), pedindo a "liberação de hoje" (= "Código de autorização para hoje" da
+Central de Vendedores ML → Vendas, necessário pro CD receber devolução do dia; não dá pra
+saber de quem chega, pede pra todos). O seller RESPONDE a mensagem com o código — cai no
+WhatsApp da equipe via coexistência, resposta grátis. **LIÇÃO Meta**: template com
+"código"/"autorização" no texto fixo = REJECTED INCORRECT_CATEGORY (filtro anti-phishing
+de Autenticação; 2 rejeições: `dropcore_codigo_devolucao`,
+`dropcore_devolucao_liberacao_diaria`) — "liberação de hoje" passou.
 
 **Ainda pendente**: aprovação dos 4 templates na Meta (submetidos 2026-12-07), auditoria
 dos demais ~28 `lib/notify*.ts` (decidir quem recebe o quê), OTP de login por WhatsApp
