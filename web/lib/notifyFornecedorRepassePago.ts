@@ -14,6 +14,7 @@
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyUserWhatsApp } from "@/lib/notifyUserWhatsApp";
+import { notifyUserEmail } from "@/lib/notifyEmail";
 import { semPedidosDeTeste } from "@/lib/pedidoTesteFilter";
 
 const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -109,14 +110,22 @@ export async function notifyFornecedorRepassePago(params: {
     // GUARDA: a conta mostrada tem que fechar com o que foi pago de verdade.
     const esperado = atual.bruto - atual.fulfillment - devValor;
     if (Math.abs(esperado - valor_pago) > 0.05 || atual.qtd === 0) {
+      const resumoCurto = `💰 Seu repasse DropCore do ciclo ${labelCicloVendas(ciclo_repasse)} foi PAGO: ${BRL.format(valor_pago)}. Extrato completo no painel`;
+      await notifyUserEmail({
+        userId: user_id,
+        subject: `💰 Repasse pago — ${BRL.format(valor_pago)}`,
+        titulo: `Repasse pago — ciclo ${labelCicloVendas(ciclo_repasse)}`,
+        mensagem: resumoCurto,
+        ctaUrl: "https://www.dropcore.com.br/fornecedor/dashboard",
+        ctaLabel: "Ver extrato completo",
+        tipo: "repasse_pago",
+      });
       await notifyUserWhatsApp({
         userId: user_id,
         tipo: "repasse_pago",
         templateName: "dropcore_alerta",
         languageCode: LANG,
-        bodyParams: [
-          `💰 Seu repasse DropCore do ciclo ${labelCicloVendas(ciclo_repasse)} foi PAGO: ${BRL.format(valor_pago)}. Extrato completo no painel`,
-        ],
+        bodyParams: [resumoCurto],
       });
       return;
     }
@@ -160,6 +169,38 @@ export async function notifyFornecedorRepassePago(params: {
       anterior.bruto > 0
         ? `${atual.bruto >= anterior.bruto ? "+" : ""}${Math.round(((atual.bruto - anterior.bruto) / anterior.bruto) * 100)}%`
         : "primeiro ciclo 🎉";
+
+    // Espelho por e-mail do mesmo relatório (decisão 2026-12-08: sino + e-mail + WhatsApp).
+    // E-mail não depende de template aprovado na Meta — é o canal que nunca falha por fila
+    // de aprovação. Mesmos valores das 14 variáveis do template `dropcore_repasse_pago`.
+    await notifyUserEmail({
+      userId: user_id,
+      subject: `💰 Repasse pago — ciclo ${labelCicloVendas(ciclo_repasse)}: ${BRL.format(valor_pago)}`,
+      titulo: `💰 REPASSE PAGO — DropCore`,
+      mensagem: [
+        `Olá, ${nome}! Fechamento do seu ciclo ${labelCicloVendas(ciclo_repasse)}:`,
+        ``,
+        `📊 RESUMO DO CICLO`,
+        `🧾 Pedidos: ${atual.qtd} (ticket médio ${BRL.format(atual.qtd ? atual.bruto / atual.qtd : 0)})`,
+        `💵 Vendas (sua parte): ${BRL.format(atual.bruto)}`,
+        `📈 Vendas vs ciclo anterior: ${variacao}`,
+        ``,
+        `➖ DESCONTOS`,
+        `📦 Fulfillment CD: −${BRL.format(atual.fulfillment)}`,
+        `↩️ Devoluções (${devQtd}): −${BRL.format(devValor)}`,
+        ``,
+        `✅ VALOR PAGO: ${BRL.format(valor_pago)}`,
+        `🏦 Conta: ${contaLabel}`,
+        ``,
+        `⏳ FICA DE OLHO — PRÓXIMO CICLO`,
+        `• Devolução pendente de desconto: ${pendLabel}`,
+        `• ⚖️ Disputa em análise: ${dispLabel}`,
+        `• Vendas acumuladas até agora: ${BRL.format(acumulado)}`,
+      ].join("\n"),
+      ctaUrl: "https://www.dropcore.com.br/fornecedor/dashboard",
+      ctaLabel: "Ver extrato completo",
+      tipo: "repasse_pago",
+    });
 
     await notifyUserWhatsApp({
       userId: user_id,
