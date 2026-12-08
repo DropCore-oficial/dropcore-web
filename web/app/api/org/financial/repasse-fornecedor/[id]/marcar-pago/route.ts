@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
+import { notifyFornecedorRepassePago } from "@/lib/notifyFornecedorRepassePago";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export async function POST(
     // `financial_ledger.valor_total`, que é outra coisa. Seguro mostrar ao fornecedor.
     const { data: row, error: fetchErr } = await supabaseAdmin
       .from("financial_repasse_fornecedor")
-      .select("id, org_id, status, fornecedor_id, valor_total, ciclo_repasse")
+      .select("id, org_id, status, fornecedor_id, valor_total, ciclo_repasse, criado_em")
       .eq("id", id)
       .eq("org_id", org_id)
       .single();
@@ -68,6 +69,16 @@ export async function POST(
           titulo: "Repasse pago",
           mensagem: `Seu repasse de ${valorBRL}${cicloLabel} foi marcado como pago.`,
           metadata: { repasse_id: row.id },
+        });
+
+        // Relatório detalhado por WhatsApp (nunca derruba o fluxo — tudo engolido lá dentro).
+        await notifyFornecedorRepassePago({
+          org_id,
+          fornecedor_id: row.fornecedor_id as string,
+          user_id: member.user_id as string,
+          ciclo_repasse: row.ciclo_repasse as string,
+          valor_pago: Number(row.valor_total ?? 0),
+          repasse_criado_em: (row.criado_em as string) ?? now,
         });
       }
     }

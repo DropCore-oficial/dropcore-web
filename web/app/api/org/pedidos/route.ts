@@ -106,6 +106,13 @@ export async function GET(req: Request) {
     const bufferMl = bufferMlParam === "somente" || bufferMlParam === "excluir" ? bufferMlParam : null;
     const etiquetaImpressaParam = searchParams.get("etiqueta_impressa")?.trim();
     const etiquetaImpressa = etiquetaImpressaParam === "somente" || etiquetaImpressaParam === "excluir" ? etiquetaImpressaParam : null;
+    // "somente" = só pedidos com devolução CONTESTADA pendente de decisão (ledger
+    // EM_DEVOLUCAO + fornecedor_contestou_em). Filtro no SERVIDOR de propósito — bug real
+    // 2026-12-07: o chip "Contestadas" filtrava só a página carregada no front, e uma
+    // contestação de 22 dias atrás (88 devoluções mais novas na frente = página 5) ficou
+    // invisível com o contador em zero, enquanto o e-mail cobrava decisão todo dia.
+    const contestadasParam = searchParams.get("contestadas")?.trim();
+    const soContestadas = contestadasParam === "somente" || contestadasParam === "1";
     const busca = searchParams.get("busca")?.trim() || null;
     const desde = searchParams.get("desde")?.trim() || null;
     const desdeValido = desde && !Number.isNaN(new Date(desde).getTime()) ? desde : null;
@@ -133,6 +140,17 @@ export async function GET(req: Request) {
       return query;
     }
 
+    // Ids dos pedidos com contestação pendente — sempre buscados (alimentam o contador do
+    // chip no front mesmo fora do filtro; volume é pequeno por natureza).
+    const { data: contestadasLedger } = await supabaseAdmin
+      .from("financial_ledger")
+      .select("pedido_id")
+      .eq("org_id", org_id)
+      .eq("status", "EM_DEVOLUCAO")
+      .not("fornecedor_contestou_em", "is", null)
+      .not("pedido_id", "is", null);
+    const contestadasIds = [...new Set((contestadasLedger ?? []).map((r) => r.pedido_id as string))];
+
     let query = supabaseAdmin
       .from("pedidos")
       .select(
@@ -144,6 +162,10 @@ export async function GET(req: Request) {
       .range(from, to);
     query = aplicarFiltrosComuns(query);
     if (statusArray && statusArray.length > 0) query = query.in("status", statusArray);
+    if (soContestadas) {
+      // Lista vazia → id impossível, devolve 0 linhas (PostgREST não aceita in() vazio).
+      query = query.in("id", contestadasIds.length ? contestadasIds : ["00000000-0000-0000-0000-000000000000"]);
+    }
     query = aplicarFiltroBuffer(query, bufferMl);
     query = aplicarFiltroEtiquetaImpressa(query, etiquetaImpressa);
 
@@ -191,6 +213,8 @@ export async function GET(req: Request) {
       devolucao: cDevolucao.count ?? 0,
       concluidos: cConcluidos.count ?? 0,
       cancelados: cCancelados.count ?? 0,
+      // Contagem REAL de contestadas pendentes (banco inteiro, não a página carregada).
+      contestadas: contestadasIds.length,
     };
 
     // Enriquecer com nomes de seller e fornecedor

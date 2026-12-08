@@ -62,8 +62,11 @@ export async function notifyAdminDevolucaoContestada(params: {
         subject: "Fornecedor contestou devolução — decisão necessária",
         titulo,
         mensagem,
-        ctaUrl: "https://www.dropcore.com.br/admin/pedidos",
-        ctaLabel: "Ver pedido",
+        // Deep-link direto na aba Devolução com o chip Contestadas ligado — antes apontava
+        // pra /admin/pedidos genérico e a contestação ficava invisível atrás da paginação
+        // (bug real 2026-12-07: 22 dias de e-mail diário "pra lugar nenhum").
+        ctaUrl: "https://www.dropcore.com.br/admin/pedidos?status=em_devolucao&contestadas=1",
+        ctaLabel: "Decidir contestação",
       });
     })
   );

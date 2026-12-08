@@ -234,7 +234,11 @@ export default function PedidosPage() {
   const [customDe, setCustomDe] = useState("");
   const [customAte, setCustomAte] = useState("");
   const [modalPeriodoAberto, setModalPeriodoAberto] = useState(false);
-  const [soContestadas, setSoContestadas] = useState(false);
+  // ?contestadas=1 (deep-link do e-mail/WhatsApp de contestação) já abre com o chip ligado.
+  const [soContestadas, setSoContestadas] = useState(() => searchParams.get("contestadas") === "1");
+  // Contagem vinda do servidor (banco inteiro) — o contador antigo só via a página
+  // carregada e mostrava 0 com contestação pendente na página 5 (bug real 2026-12-07).
+  const [contestadasTotal, setContestadasTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [totalPedidos, setTotalPedidos] = useState(0);
@@ -313,6 +317,8 @@ export default function PedidosPage() {
       if (statuses) params.set("status", statuses.join(","));
       if (abaDef?.bufferMl) params.set("buffer_ml", abaDef.bufferMl);
       if (abaDef?.etiquetaImpressa) params.set("etiqueta_impressa", abaDef.etiquetaImpressa);
+      // Filtro no SERVIDOR: contestada não pode se esconder atrás da paginação.
+      if (abaAtiva === "devolucao" && soContestadas) params.set("contestadas", "somente");
       if (buscaAplicada) params.set("busca", buscaAplicada);
       if (desde) params.set("desde", desde);
       if (ate) params.set("ate", ate);
@@ -349,6 +355,7 @@ export default function PedidosPage() {
           concluidos: pedJson.abas.concluidos ?? 0,
           cancelados: pedJson.abas.cancelados ?? 0,
         });
+        setContestadasTotal(pedJson.abas.contestadas ?? 0);
       }
     } catch {
       setError("Erro ao carregar.");
@@ -470,11 +477,11 @@ export default function PedidosPage() {
     if (periodo === "custom" && !customDe && !customAte) return;
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [abaAtiva, page, pageSize, buscaAplicada, periodo, customDe, customAte]);
+  }, [abaAtiva, page, pageSize, buscaAplicada, periodo, customDe, customAte, soContestadas]);
 
   useEffect(() => {
     setPage(1);
-  }, [buscaAplicada, periodo, customDe, customAte]);
+  }, [buscaAplicada, periodo, customDe, customAte, soContestadas]);
 
   async function loadSkus(fornId: string) {
     if (!fornId || !orgId) { setSkus([]); setSkuId(""); return; }
@@ -753,10 +760,14 @@ export default function PedidosPage() {
   // antes dos que ainda estão "aguardando" — mesmo critério usado em
   // web/app/fornecedor/pedidos/page.tsx, pro admin não precisar procurar no meio da lista
   // pra achar o que realmente está com relógio correndo.
-  const contestadasPendentesCount = pedidos.filter((p) => {
-    const l = ledgerPorPedido.get(p.id);
-    return Boolean(l?.fornecedor_contestou_em) && l?.status === "EM_DEVOLUCAO";
-  }).length;
+  // Contador do chip vem do SERVIDOR (banco inteiro) — o cálculo local via página
+  // carregada fica só de fallback enquanto a 1ª resposta não chega.
+  const contestadasPendentesCount =
+    contestadasTotal ||
+    pedidos.filter((p) => {
+      const l = ledgerPorPedido.get(p.id);
+      return Boolean(l?.fornecedor_contestou_em) && l?.status === "EM_DEVOLUCAO";
+    }).length;
 
   const pedidosExibidos =
     abaAtiva === "devolucao"

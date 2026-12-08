@@ -1,11 +1,14 @@
 /**
  * GET/POST /api/cron/nota-fiscal-pendente
- * Alerta diário (9h BRT = 12:00 UTC via pg_cron) pro seller com pedido ML travado
- * aguardando a nota fiscal DELE — sino + WhatsApp, sem e-mail (decisão 2026-12-07).
+ * Alerta diário (9h BRT = 12:00 UTC via pg_cron), dois públicos na mesma janela:
+ * 1) seller com pedido ML travado aguardando a nota fiscal DELE — sino + WhatsApp;
+ * 2) owners/admins — resumo único de TODOS os pedidos travados 24h+ (NF vs falha),
+ *    via template genérico dropcore_alerta (aprovado 2026-12-07).
  * Agendamento: Supabase pg_cron (web/scripts/add-cron-nota-fiscal-pendente-9h-brt.sql).
  */
 import { NextResponse } from "next/server";
 import { notificarSellersNotaFiscalPendente } from "@/lib/notifySellerNotaFiscalPendente";
+import { whatsappPedidosTravadosResumoAdmins } from "@/lib/notifyAdminsPedidosTravadosResumo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +30,7 @@ async function handle(req: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
   const avisados = await notificarSellersNotaFiscalPendente();
+  await whatsappPedidosTravadosResumoAdmins();
   return NextResponse.json({ ok: true, sellers_avisados: avisados });
 }
 

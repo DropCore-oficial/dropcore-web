@@ -4087,6 +4087,27 @@ quebraria a conciliação automática).
 N"), deadline 12:30 BRT citado no texto, trava 1x/dia via `fn_whatsapp_ultimo_envio`
 (tipo `nota_fiscal_pendente_seller`). Quem emite a NF é o SELLER (ver correção acima).
 
+**Resumo de pedidos travados pros admins** (2026-12-07,
+`lib/notifyAdminsPedidosTravadosResumo.ts`, roda dentro do MESMO cron 9h BRT de NF
+pendente): pedidos ML sem etiqueta há 24h+ (idade = criado_em; não existe timestamp da
+1ª falha), agrupados por causa — NF do seller (invoice_pending) vs falha técnica — com
+nome do seller + nºs (cap 4 + "e mais N") e "mais antigo: há X dias". 1 mensagem única
+por admin/dia (trava fn_whatsapp_ultimo_envio, tipo pedidos_travados_resumo), via
+template genérico `dropcore_alerta` (texto na variável, linha única). Silêncio = nada
+travado. Resposta direta ao caso dos 8 dias/13.852 sinos.
+
+**Relatório de repasse pago** (2026-12-07, template `dropcore_repasse_pago` com 14
+variáveis, `lib/notifyFornecedorRepassePago.ts`, gancho em
+`repasse-fornecedor/[id]/marcar-pago`): quando o admin marca repasse como pago, o
+fornecedor recebe WhatsApp-relatório NA HORA (sino mantido): pedidos+ticket médio, vendas
+brutas, 📈 variação vs ciclo anterior (compara VENDA com VENDA, nunca valor pago — senão
+semana de devolução mentiria), fulfillment CD, devoluções descontadas (janela ±24h do
+criado_em do repasse), valor pago, banco+final da conta, débitos pendentes, ⚖️ disputas
+em análise (ledger EM_DEVOLUCAO + fornecedor_contestou_em) e vendas já acumuladas pro
+próximo ciclo. GUARDA: se bruto − fulfillment − devoluções ≠ valor_total (±R$0,05), cai
+pro fallback resumido via `dropcore_alerta` — nunca mostrar conta que não fecha. Só
+valores do fornecedor (regra 2 intacta).
+
 **Rotina diária de código de devolução** (2026-12-07, template
 `dropcore_devolucao_liberacao_dia` — texto "Opção A" aprovado pelo Sr Stark; a 1ª versão
 em fila `dropcore_devolucao_rotina_diaria` foi descartada por ele ("ficou uma bota"),
