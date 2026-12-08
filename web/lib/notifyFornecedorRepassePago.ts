@@ -14,8 +14,38 @@
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyUserWhatsApp } from "@/lib/notifyUserWhatsApp";
-import { notifyUserEmail } from "@/lib/notifyEmail";
+import { notifyUserEmailRico, escapeHtml } from "@/lib/notifyEmail";
 import { semPedidosDeTeste } from "@/lib/pedidoTesteFilter";
+import { EMERALD_SCALE, DANGER_HEX, PRIMARY_ACTION_BLUE_HEX } from "@/lib/dropcorePalette";
+
+/** Âmbar premium (variante clara) — e-mail renderiza sempre no tema claro. */
+const EMAIL_AMBER_TEXT = "#b45309";
+const EMAIL_AMBER_BG = "#fffbeb";
+const EMAIL_MUTED = "#6b7280";
+const EMAIL_FG = "#111827";
+
+function emailLinha(label: string, valor: string, corValor?: string): string {
+  return `<tr><td style="padding:6px 0;font-size:13px;color:${EMAIL_MUTED};">${label}</td><td align="right" style="padding:6px 0;font-size:13px;font-weight:600;color:${corValor ?? EMAIL_FG};white-space:nowrap;">${valor}</td></tr>`;
+}
+
+function emailCard(params: { titulo: string; corTitulo: string; linhas: string; bg?: string; borda?: string }): string {
+  return `<div style="border:1px solid ${params.borda ?? "#e5e7eb"};background:${params.bg ?? "#ffffff"};border-radius:12px;padding:14px 16px;margin-top:12px;">
+    <p style="margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:.4px;color:${params.corTitulo};text-transform:uppercase;">${params.titulo}</p>
+    <table width="100%" cellpadding="0" cellspacing="0">${params.linhas}</table>
+  </div>`;
+}
+
+function emailCta(): string {
+  return `<a href="https://www.dropcore.com.br/fornecedor/dashboard" style="display:block;text-align:center;margin-top:16px;padding:13px 24px;background:${PRIMARY_ACTION_BLUE_HEX};color:#ffffff;text-decoration:none;border-radius:10px;font-weight:700;font-size:14px;">Ver extrato completo</a>`;
+}
+
+function emailHero(valorPago: string, subtitulo: string): string {
+  return `<div style="background:${EMERALD_SCALE[50]};border:1px solid ${EMERALD_SCALE[100]};border-radius:12px;padding:20px;text-align:center;">
+    <p style="margin:0;font-size:12px;font-weight:700;letter-spacing:.6px;color:${EMERALD_SCALE[700]};text-transform:uppercase;">✅ Repasse pago</p>
+    <p style="margin:6px 0 2px;font-size:30px;font-weight:800;color:${EMERALD_SCALE[900]};">${valorPago}</p>
+    <p style="margin:0;font-size:12px;color:${EMERALD_SCALE[700]};">${subtitulo}</p>
+  </div>`;
+}
 
 const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const LANG = "pt_BR";
@@ -111,13 +141,10 @@ export async function notifyFornecedorRepassePago(params: {
     const esperado = atual.bruto - atual.fulfillment - devValor;
     if (Math.abs(esperado - valor_pago) > 0.05 || atual.qtd === 0) {
       const resumoCurto = `💰 Seu repasse DropCore do ciclo ${labelCicloVendas(ciclo_repasse)} foi PAGO: ${BRL.format(valor_pago)}. Extrato completo no painel`;
-      await notifyUserEmail({
+      await notifyUserEmailRico({
         userId: user_id,
         subject: `💰 Repasse pago — ${BRL.format(valor_pago)}`,
-        titulo: `Repasse pago — ciclo ${labelCicloVendas(ciclo_repasse)}`,
-        mensagem: resumoCurto,
-        ctaUrl: "https://www.dropcore.com.br/fornecedor/dashboard",
-        ctaLabel: "Ver extrato completo",
+        bodyHtml: emailHero(BRL.format(valor_pago), `Ciclo ${labelCicloVendas(ciclo_repasse)}`) + emailCta(),
         tipo: "repasse_pago",
       });
       await notifyUserWhatsApp({
@@ -172,33 +199,50 @@ export async function notifyFornecedorRepassePago(params: {
 
     // Espelho por e-mail do mesmo relatório (decisão 2026-12-08: sino + e-mail + WhatsApp).
     // E-mail não depende de template aprovado na Meta — é o canal que nunca falha por fila
-    // de aprovação. Mesmos valores das 14 variáveis do template `dropcore_repasse_pago`.
-    await notifyUserEmail({
+    // de aprovação. Mesmos valores das 14 variáveis do template `dropcore_repasse_pago`,
+    // em layout rico (hero + cards), pedido do Sr Stark 2026-12-08 ("tipo os do ML").
+    const variacaoQueda = variacao.startsWith("-") || variacao.startsWith("−");
+    await notifyUserEmailRico({
       userId: user_id,
       subject: `💰 Repasse pago — ciclo ${labelCicloVendas(ciclo_repasse)}: ${BRL.format(valor_pago)}`,
-      titulo: `💰 REPASSE PAGO — DropCore`,
-      mensagem: [
-        `Olá, ${nome}! Fechamento do seu ciclo ${labelCicloVendas(ciclo_repasse)}:`,
-        ``,
-        `📊 RESUMO DO CICLO`,
-        `🧾 Pedidos: ${atual.qtd} (ticket médio ${BRL.format(atual.qtd ? atual.bruto / atual.qtd : 0)})`,
-        `💵 Vendas (sua parte): ${BRL.format(atual.bruto)}`,
-        `📈 Vendas vs ciclo anterior: ${variacao}`,
-        ``,
-        `➖ DESCONTOS`,
-        `📦 Fulfillment CD: −${BRL.format(atual.fulfillment)}`,
-        `↩️ Devoluções (${devQtd}): −${BRL.format(devValor)}`,
-        ``,
-        `✅ VALOR PAGO: ${BRL.format(valor_pago)}`,
-        `🏦 Conta: ${contaLabel}`,
-        ``,
-        `⏳ FICA DE OLHO — PRÓXIMO CICLO`,
-        `• Devolução pendente de desconto: ${pendLabel}`,
-        `• ⚖️ Disputa em análise: ${dispLabel}`,
-        `• Vendas acumuladas até agora: ${BRL.format(acumulado)}`,
-      ].join("\n"),
-      ctaUrl: "https://www.dropcore.com.br/fornecedor/dashboard",
-      ctaLabel: "Ver extrato completo",
+      bodyHtml:
+        emailHero(BRL.format(valor_pago), `Ciclo ${labelCicloVendas(ciclo_repasse)} · ${escapeHtml(contaLabel)}`) +
+        `<p style="margin:16px 0 0;font-size:14px;color:${EMAIL_FG};">Olá, <strong>${escapeHtml(nome)}</strong>! Fechamento do seu ciclo:</p>` +
+        emailCard({
+          titulo: "📊 Resumo do ciclo",
+          corTitulo: EMERALD_SCALE[700],
+          linhas:
+            emailLinha("Pedidos", String(atual.qtd)) +
+            emailLinha("Ticket médio", BRL.format(atual.qtd ? atual.bruto / atual.qtd : 0)) +
+            emailLinha("Vendas (sua parte)", BRL.format(atual.bruto)) +
+            emailLinha("Vendas vs ciclo anterior", escapeHtml(variacao), variacaoQueda ? DANGER_HEX : EMERALD_SCALE[600]),
+        }) +
+        emailCard({
+          titulo: "➖ Descontos",
+          corTitulo: EMAIL_MUTED,
+          linhas:
+            emailLinha(
+              "📦 Fulfillment CD",
+              atual.fulfillment > 0 ? `−${BRL.format(atual.fulfillment)}` : `${BRL.format(0)} (isento)`,
+              atual.fulfillment > 0 ? EMAIL_AMBER_TEXT : EMAIL_MUTED
+            ) +
+            emailLinha(
+              `↩️ Devoluções (${devQtd})`,
+              devValor > 0 ? `−${BRL.format(devValor)}` : BRL.format(0),
+              devValor > 0 ? DANGER_HEX : EMAIL_MUTED
+            ),
+        }) +
+        emailCard({
+          titulo: "⏳ Fica de olho — próximo ciclo",
+          corTitulo: EMAIL_AMBER_TEXT,
+          bg: EMAIL_AMBER_BG,
+          borda: "rgba(180,83,9,.35)",
+          linhas:
+            emailLinha("Devolução pendente de desconto", escapeHtml(pendLabel)) +
+            emailLinha("⚖️ Disputa em análise", escapeHtml(dispLabel)) +
+            emailLinha("Vendas acumuladas até agora", BRL.format(acumulado), EMERALD_SCALE[600]),
+        }) +
+        emailCta(),
       tipo: "repasse_pago",
     });
 

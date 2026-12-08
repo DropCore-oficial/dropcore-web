@@ -15,7 +15,7 @@ async function getUserEmail(userId: string): Promise<string | null> {
 }
 
 /** Neutraliza HTML — titulo/mensagem/ctaLabel podem carregar texto livre de fornecedor/seller. */
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -61,6 +61,54 @@ async function registrarEmailLog(params: {
     p_erro: params.erro,
   });
   if (error) console.error("[notifyEmail] falha ao registrar email_log:", error.message);
+}
+
+/** Shell premium dos e-mails ricos (relatórios): faixa escura com a marca + corpo branco
+ * em card, fundo cinza. Gmail não suporta flex/animação — todo layout interno do
+ * `bodyHtml` deve usar `<table>`/inline style. O chamador é responsável por escapar
+ * texto livre com `escapeHtml` antes de interpolar. */
+function renderEmailShellRico(bodyHtml: string): string {
+  return `<div style="background:#f3f4f6;padding:24px 12px;">
+  <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;">
+    <div style="background:#000000;border-radius:14px 14px 0 0;padding:18px 24px;">
+      <img src="https://www.dropcore.com.br/brand/dropcore-logo-horizontal-dark.png" alt="DropCore" height="30" style="display:block;height:30px;width:auto;border:0;" />
+    </div>
+    <div style="background:#ffffff;border-radius:0 0 14px 14px;padding:24px;color:#111827;">
+      ${bodyHtml}
+      <p style="font-size:11px;color:#9ca3af;margin:28px 0 0;">Você recebeu este e-mail porque tem uma conta no DropCore.</p>
+    </div>
+  </div>
+</div>`;
+}
+
+/** Igual ao notifyUserEmail, mas com corpo HTML rico montado pelo chamador (relatórios
+ * com cards/valores em destaque) dentro do shell padrão da marca. */
+export async function notifyUserEmailRico(params: {
+  userId: string;
+  subject: string;
+  bodyHtml: string;
+  tipo?: string;
+}): Promise<void> {
+  if (!resendConfigured) return;
+  const tipo = params.tipo ?? "generico";
+  let destinatario = "";
+  try {
+    const email = await getUserEmail(params.userId);
+    if (!email) return;
+    destinatario = email;
+    await sendEmail({ to: email, subject: params.subject, html: renderEmailShellRico(params.bodyHtml) });
+    await registrarEmailLog({ userId: params.userId, tipo, assunto: params.subject, destinatario, status: "enviado", erro: null });
+  } catch (e: unknown) {
+    console.error("[notifyEmail] falha ao enviar (rico):", params.subject, e);
+    await registrarEmailLog({
+      userId: params.userId,
+      tipo,
+      assunto: params.subject,
+      destinatario,
+      status: "falhou",
+      erro: e instanceof Error ? e.message.slice(0, 500) : "erro desconhecido",
+    });
+  }
 }
 
 /** Envia por e-mail o espelho de uma notificação já decidida pelo chamador, pro dono do user_id. */
