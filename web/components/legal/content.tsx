@@ -82,7 +82,7 @@ export function SobreBody() {
 export const TERMOS_DE_USO_META = {
   title: "Termos de Uso",
   subtitle: "Regras de uso da plataforma DropCore para sellers e fornecedores.",
-  updatedAt: "18 de agosto de 2026",
+  updatedAt: "8 de dezembro de 2026",
 };
 
 export function TermosDeUsoBody() {
@@ -152,6 +152,16 @@ export function TermosDeUsoBody() {
         <p>
           O DropCore pode suspender o envio de novos pedidos de uma conta com saldo insuficiente, mensalidade em
           atraso ou pendência financeira não resolvida.
+        </p>
+        <p>
+          <strong>Créditos DropCore.</strong> O valor pago em recarga — realizada pelo painel ou lançada pela
+          equipe DropCore mediante acordo — converte-se em crédito DropCore, de uso exclusivo dentro da plataforma
+          (pedidos, taxas e serviços internos), não constituindo depósito bancário, não sendo passível de saque,
+          transferência ou reembolso. Cada recarga tem validade de <strong>6 (seis) meses</strong> a contar da
+          confirmação do pagamento. Créditos não utilizados dentro do prazo <strong>expiram</strong>, deixam de
+          estar disponíveis e revertem ao DropCore, conforme as Regras de Créditos exibidas e aceitas no momento
+          da recarga. O DropCore envia avisos de expiração com antecedência aproximada de 30 e 7 dias pelos
+          canais cadastrados.
         </p>
       </LegalSection>
 

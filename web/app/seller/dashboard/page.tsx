@@ -7,6 +7,7 @@ import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { useMensalidadeBloqueio } from "@/lib/mensalidadeBloqueioContext";
 import { useVisibilityAwareInterval } from "@/lib/useVisibilityAwareInterval";
 import { SellerPortalBlockedShell } from "@/components/seller/SellerPortalBlockedShell";
+import { SellerCreditosAceiteModal } from "@/components/seller/SellerCreditosAceiteModal";
 import { SellerNav } from "../SellerNav";
 import { AddToHomeScreenCard } from "@/components/AddToHomeScreenCard";
 import { HelpBubble } from "@/components/HelpBubble";
@@ -1053,6 +1054,9 @@ export default function SellerDashboardPage() {
           tocado. `.seller-rail-offset` (globals.css) reaproveita só o padding-left do rail fixo,
           sem o gradiente de fundo do `.app-bg` — achado 2026-10-14: sem isso o conteúdo ficava
           cortado sob o rail em telas de ~1024-1280px. */}
+      {/* Aceite retroativo de recarga lançada pela equipe (bloqueante até aceitar) — só
+          renderiza algo se o seller tiver depósito aprovado sem credito_aceite_em. */}
+      <SellerCreditosAceiteModal />
       <div className="dropcore-shell-6xl py-5 md:py-7 space-y-5 md:space-y-6">
         {/* 1. Header — mesmo cartão do painel fornecedor (mobile/desktop) */}
         <header className="rounded-2xl border border-[var(--card-border)]/60 bg-[var(--card)] p-4 sm:p-5 overflow-visible">

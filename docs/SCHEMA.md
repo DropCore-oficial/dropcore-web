@@ -4188,3 +4188,34 @@ dos demais ~28 `lib/notify*.ts` (decidir quem recebe o quê), OTP de login por W
   ainda — precisa achar o campo/endpoint certo que o ML usa hoje pra prazo de handling (a
   resposta real tem `estimated_delivery_time.handling` em horas, não uma data pronta).
 - Leaked password protection (HaveIBeenPwned): **ativado** em 2026-07-09 no Supabase Auth (Sign In / Providers → Email → "Prevent use of leaked passwords").
+
+## Créditos do seller — aceite retroativo + alertas de expiração (2026-12-08)
+
+- **Contexto/auditoria:** 10 recargas lançadas manualmente pelo admin (Vinz Collection 6,
+  Coimbra Company 4) nasceram sem `credito_aceite_em`/`credito_termos_versao` em
+  `seller_depositos_pix` — o seller nunca aceitou formalmente as regras (validade 6 meses,
+  sem reembolso). Caso vivo: Vinz com R$ 4.027,75 restantes expirando 12/05/2027. Achado
+  na mesma auditoria: Majer aceitou a **v2** (12 meses) em 21/07 e o script
+  `reduzir-validade-credito-6-meses.sql` (14/08) encurtou retroativamente pra 6 — decisão
+  do Sr Stark em 2026-12-08: **manter 6 meses** e compensar avisando bem (e-mail+WhatsApp).
+- **RPCs novas** (`add-fn-seller-creditos-aceite-retroativo.sql`, padrão regra 9 — só
+  `service_role`, rota valida o dono):
+  - `fn_seller_creditos_aceite_pendente(p_seller_id)` → depósitos `aprovado` com
+    `credito_aceite_em is null` + validade/restante do lote (left join
+    `seller_credit_lots`). Índice novo pro join: `idx_seller_credit_lots_deposito`.
+  - `fn_seller_creditos_aceite_registrar(p_seller_id, p_versao)` → carimba
+    `credito_termos_versao`/`credito_aceite_em = now()` em TODAS as pendentes, retorna
+    quantas atualizou.
+- **Rota** `app/api/seller/creditos/aceite/route.ts` (GET pendências / POST aceite) +
+  modal bloqueante `components/seller/SellerCreditosAceiteModal.tsx` montado no
+  `seller/dashboard` — lista as recargas (data, valor, validade), checkbox igual ao da
+  recarga normal, sem fechar sem aceitar. Cobre também futuros depósitos force.
+- **Alertas de expiração** (`lib/sellerCreditLots.ts`): 30d e 7d agora saem em 3 canais —
+  sino (como antes) + e-mail (`notifyUserEmail`) + WhatsApp (template genérico
+  `dropcore_alerta`, texto na variável, tipos `credito_expira_30d`/`credito_expira_7d`).
+  No dia da expiração: sino + e-mail (sem WhatsApp de propósito — não há mais ação).
+  Textos aprovados pelo Sr Stark em 2026-12-08.
+- **Termos de uso** (`components/legal/content.tsx`): cláusula "Créditos DropCore" nova na
+  seção 5 (uso exclusivo, sem saque/reembolso, validade 6 meses, expiração reverte ao
+  DropCore, avisos 30/7d) — antes os termos institucionais não mencionavam expiração.
+  `updatedAt` → 08/12/2026.

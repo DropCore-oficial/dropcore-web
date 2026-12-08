@@ -3,6 +3,16 @@
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { sellerCreditoExpiraEmIso, SELLER_CREDITO_MESES_VALIDADE } from "@/lib/sellerCreditoTermos";
+import { notifyUserEmail } from "@/lib/notifyEmail";
+import { notifyUserWhatsApp } from "@/lib/notifyUserWhatsApp";
+
+const DASHBOARD_URL = "https://www.dropcore.com.br/seller/dashboard";
+
+/** Cadastro tem nome todo em minúsculo — mesmo ajuste de notifyMensalidadeWhatsApp. */
+function primeiroNomeCapitalizado(nomeCompleto: string): string {
+  const primeiro = nomeCompleto.trim().split(/\s+/)[0] || "";
+  return primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase();
+}
 
 export type SellerCreditoResumo = {
   expira_em_breve: number;
@@ -176,12 +186,25 @@ export async function processarCreditosSellerCron(): Promise<ExpirarCreditosResu
 
     if (sellerRow?.user_id) {
       const fmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+      const valorFmt = fmt.format(valor);
       await supabaseAdmin.from("notifications").insert({
         user_id: sellerRow.user_id,
         tipo: "credito_expirado",
         titulo: "Créditos expirados",
-        mensagem: `${fmt.format(valor)} em créditos DropCore expiraram após ${SELLER_CREDITO_MESES_VALIDADE} meses sem uso.`,
+        mensagem: `${valorFmt} em créditos DropCore expiraram após ${SELLER_CREDITO_MESES_VALIDADE} meses sem uso.`,
         metadata: { lot_id: lot.id, valor },
+      });
+      // E-mail no dia da expiração (decisão 2026-12-08: nunca ser surpresa) — sem
+      // WhatsApp aqui de propósito, não há mais ação possível pro seller.
+      await notifyUserEmail({
+        userId: sellerRow.user_id,
+        subject: `${valorFmt} em créditos DropCore expiraram`,
+        titulo: "Créditos DropCore expirados",
+        mensagem:
+          `${valorFmt} em créditos DropCore expiraram após ${SELLER_CREDITO_MESES_VALIDADE} meses sem uso, conforme as regras aceitas no momento da recarga. O saldo deixou de estar disponível e não há reembolso.\n\n` +
+          `Avisamos com 30 e 7 dias de antecedência pelos canais cadastrados. Qualquer dúvida, responde esse e-mail.\n\n— Equipe DropCore`,
+        ctaUrl: DASHBOARD_URL,
+        ctaLabel: "Ver meu painel",
       });
     }
 
@@ -235,13 +258,17 @@ export async function processarCreditosSellerCron(): Promise<ExpirarCreditosResu
   return result;
 }
 
+/** Aviso de expiração em 3 canais (sino + e-mail + WhatsApp — decisão 2026-12-08: sino
+ * sozinho é inútil pra seller que não loga; caso real Majer, R$ 500 parados). Textos
+ * aprovados pelo Sr Stark em 2026-12-08 — não reescrever sem mostrar antes. WhatsApp usa
+ * o template genérico `dropcore_alerta` (APPROVED), texto inteiro na variável. */
 async function enviarAvisoExpiracao(
   lot: { id: string; seller_id: string; valor_restante: unknown; expira_em: string },
   dias: "30" | "7"
 ): Promise<boolean> {
   const { data: sellerRow } = await supabaseAdmin
     .from("sellers")
-    .select("user_id")
+    .select("user_id, nome, nome_responsavel")
     .eq("id", lot.seller_id)
     .maybeSingle();
 
@@ -249,19 +276,69 @@ async function enviarAvisoExpiracao(
 
   const fmt = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
   const valor = Number(lot.valor_restante);
+  const valorFmt = fmt.format(valor);
   const dataFmt = new Date(lot.expira_em).toLocaleDateString("pt-BR", {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
   });
+  const nome = primeiroNomeCapitalizado(sellerRow.nome_responsavel?.trim() || sellerRow.nome || "Seller");
 
   await supabaseAdmin.from("notifications").insert({
     user_id: sellerRow.user_id,
     tipo: dias === "30" ? "credito_expira_30d" : "credito_expira_7d",
     titulo: `Créditos expiram em ${dias} dias`,
-    mensagem: `${fmt.format(valor)} em créditos DropCore expiram em ${dataFmt}. Use na plataforma antes do prazo.`,
+    mensagem: `${valorFmt} em créditos DropCore expiram em ${dataFmt}. Use na plataforma antes do prazo.`,
     metadata: { lot_id: lot.id, valor, expira_em: lot.expira_em, dias },
   });
+
+  if (dias === "30") {
+    await notifyUserEmail({
+      userId: sellerRow.user_id,
+      subject: `Seus créditos DropCore expiram em 30 dias — ${valorFmt}`,
+      titulo: `Seus créditos DropCore expiram em 30 dias`,
+      mensagem:
+        `Olá, ${nome}!\n\n` +
+        `Passando pra te avisar com antecedência: você tem ${valorFmt} em créditos DropCore com validade até ${dataFmt} — daqui a 30 dias.\n\n` +
+        `Como funciona: cada recarga de crédito tem validade de ${SELLER_CREDITO_MESES_VALIDADE} meses a partir da confirmação do pagamento. Crédito que não for utilizado dentro desse prazo expira e deixa de estar disponível, sem reembolso — regra aceita no momento da recarga.\n\n` +
+        `O que fazer: é só usar normalmente — seus créditos cobrem pedidos, taxas e serviços dentro da plataforma, e o sistema consome primeiro os que vencem antes. Qualquer pedido feito até ${dataFmt} já aproveita esse saldo.\n\n` +
+        `Vamos te lembrar de novo 7 dias antes do prazo. Dúvidas? Responde esse e-mail ou chama no WhatsApp.\n\n— Equipe DropCore`,
+      ctaUrl: DASHBOARD_URL,
+      ctaLabel: "Acessar meu painel",
+    });
+
+    await notifyUserWhatsApp({
+      userId: sellerRow.user_id,
+      tipo: "credito_expira_30d",
+      templateName: "dropcore_alerta",
+      languageCode: "pt_BR",
+      bodyParams: [
+        `💰 ${nome}, você tem ${valorFmt} em créditos DropCore válidos até ${dataFmt} (30 dias). Crédito não usado expira sem reembolso — regra das recargas. Acabamos de te enviar um e-mail com os detalhes. Use em pedidos: ${DASHBOARD_URL}`,
+      ],
+    });
+  } else {
+    await notifyUserEmail({
+      userId: sellerRow.user_id,
+      subject: `Últimos 7 dias: créditos expirando — ${valorFmt}`,
+      titulo: `Últimos 7 dias: seus créditos expiram em ${dataFmt}`,
+      mensagem:
+        `Olá, ${nome}!\n\n` +
+        `Últimos 7 dias: você tem ${valorFmt} em créditos DropCore com validade até ${dataFmt}. Depois dessa data o saldo expira definitivamente e deixa de estar disponível, sem reembolso — regra aceita no momento da recarga.\n\n` +
+        `O que fazer: qualquer pedido feito até ${dataFmt} usa esse saldo primeiro (o sistema consome os créditos que vencem antes). Não deixe pra última hora.\n\n— Equipe DropCore`,
+      ctaUrl: DASHBOARD_URL,
+      ctaLabel: "Usar meus créditos agora",
+    });
+
+    await notifyUserWhatsApp({
+      userId: sellerRow.user_id,
+      tipo: "credito_expira_7d",
+      templateName: "dropcore_alerta",
+      languageCode: "pt_BR",
+      bodyParams: [
+        `⏳ ${nome}, últimos 7 dias: ${valorFmt} em créditos DropCore expiram em ${dataFmt}, definitivamente e sem reembolso. Qualquer pedido até lá usa esse saldo primeiro. Acesse: ${DASHBOARD_URL}`,
+      ],
+    });
+  }
 
   return true;
 }
