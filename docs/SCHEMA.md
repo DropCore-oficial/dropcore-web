@@ -4096,6 +4096,41 @@ por admin/dia (trava fn_whatsapp_ultimo_envio, tipo pedidos_travados_resumo), vi
 template genérico `dropcore_alerta` (texto na variável, linha única). Silêncio = nada
 travado. Resposta direta ao caso dos 8 dias/13.852 sinos.
 
+**Reforma do "pedido para postar" + lembrete de NF na venda** (2026-12-07):
+`notifyFornecedorPedidoParaPostar` caso feliz agora é detalhado (produto, qtd via
+pedido_itens, nº ML no título, seller, valor_fornecedor "(sua parte)") com DUAS variantes
+— fornecedor normal ("imprima e despache") × `opera_no_cd` ("CD despacha, garanta
+estoque") — e dispara junto `notifySellerEmitirNfVenda` (NOVO, sino tipo `emitir_nf_venda`
++ e-mail, só canal ML): seller lembrado NA HORA da venda de emitir a NF que libera a
+etiqueta; 2ª camada é o alerta das 9h. Enriquecimento dentro do notificador (10 call
+sites). Deep-links em tudo: seller/fornecedor `?destaque=<pedido_id>` (mecanismo que já
+existia nas telas), admin `?busca=<marketplace_numero>` (tela já lia da URL) — e-mail de
+etiqueta do admin agora mostra o nº ML em vez do uuid. Sem WhatsApp no pedido-pra-postar
+(decisão: pulado por enquanto). Alerta de etiqueta (admin+seller) virou 1x por pedido com
+e-mail junto ("email e sino por enquanto") — re-lembrete de 6h removido de
+etiquetaMlRetry.ts (era 13.852+3.496 sinos/30d); cobrança recorrente = resumo diário
+WhatsApp dos admins.
+
+**Recalibragem dos alertas de sync ML** (2026-12-07, pedido Sr Stark "fica alarmando o
+seller à toa"): rate limit → seller NÃO recebe mais NADA (antes: sino+e-mail a cada 2h,
+307 avisos/30d, gerava "que erro é esse no sistema de vocês"); quebra REAL da conexão
+dele → máx 1x/DIA (`JANELA_DEDUP_SELLER_HORAS=24` em mlSyncAlertaAdmin.ts), texto novo
+"não é erro do DropCore, reconecte em 2 cliques" + CTA pra
+/seller/integracoes-marketplace. Admins ganham WhatsApp NA HORA via `dropcore_alerta` nos
+2 incidentes: conexão ML de seller quebrada (tipo `ml_sync_incidente`, dentro de
+notifySellerMlSyncFalhaRecorrente, que agora exige org_id+seller_nome) e push sistêmico
+do fornecedor falhando (tipo `ml_push_forn_incidente`, trava 1x/dia própria em
+notifyAdminsFornecedorMlPushFalha). Rate limit nunca gera WhatsApp.
+
+**Lembrete de contestações pendentes pros admins** (2026-12-07,
+`lib/notifyAdminsContestacoesPendentesWhatsApp.ts`, mesmo cron 9h BRT): devoluções com
+ledger EM_DEVOLUCAO + fornecedor_contestou_em, 1 mensagem agrupada/dia por admin via
+`dropcore_alerta` (cap 5 + "e mais N"; nº pedido, fornecedor, dias parado, valor), até
+decidir. 3º canal do lembrete que já existia em e-mail/sino — e TODOS os canais agora
+apontam pro deep-link `/admin/pedidos?status=em_devolucao&contestadas=1` (correção do bug
+de 22 dias: filtro de contestadas era client-side da página carregada; virou filtro no
+servidor + contagem `abas.contestadas` na API /api/org/pedidos).
+
 **Relatório de repasse pago** (2026-12-07, template `dropcore_repasse_pago` com 14
 variáveis, `lib/notifyFornecedorRepassePago.ts`, gancho em
 `repasse-fornecedor/[id]/marcar-pago`): quando o admin marca repasse como pago, o

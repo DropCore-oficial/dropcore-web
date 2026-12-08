@@ -7,6 +7,7 @@
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyUserEmail } from "@/lib/notifyEmail";
+import { notifyUserWhatsApp } from "@/lib/notifyUserWhatsApp";
 
 const TIPO = "fornecedor_ml_push_falha_sistemica_admin" as const;
 
@@ -54,6 +55,30 @@ export async function notifyAdminsFornecedorMlPushFalha(params: {
   await Promise.all(
     destinatarios.map((userId) => notifyUserEmail({ userId, subject: `🚨 ${titulo}`, titulo, mensagem })),
   );
+
+  // WhatsApp NA HORA (2026-12-07) — é o incidente do oversell DJULIOS no bolso do admin.
+  // Trava 1x/dia por admin via fn_whatsapp_ultimo_envio: quem chama dispara a cada rodada
+  // sistêmica falhada, mas o celular só apanha uma vez por dia enquanto durar.
+  const inicioHoje = new Date();
+  inicioHoje.setHours(0, 0, 0, 0);
+  const erroCurto = (params.ultimo_erro ?? "sem detalhe").replace(/\s+/g, " ").slice(0, 60);
+  for (const userId of destinatarios) {
+    const { data: ultimo } = await supabaseAdmin.rpc("fn_whatsapp_ultimo_envio", {
+      p_user_id: userId,
+      p_tipo: "ml_push_forn_incidente",
+    });
+    if (ultimo && new Date(ultimo as string) >= inicioHoje) continue;
+
+    await notifyUserWhatsApp({
+      userId,
+      tipo: "ml_push_forn_incidente",
+      templateName: "dropcore_alerta",
+      languageCode: "pt_BR",
+      bodyParams: [
+        `🚨 Push de estoque pro ML do fornecedor ${quem} QUEBROU de forma sistêmica — ${params.falhas_consecutivas} tentativas seguidas sem nenhum anúncio atualizado (erro: ${erroCurto}). Risco de oversell, reconecte a integração do fornecedor`,
+      ],
+    });
+  }
 }
 
 export { TIPO as NOTIFICACAO_TIPO_FORNECEDOR_ML_PUSH_FALHA_SISTEMICA_ADMIN };

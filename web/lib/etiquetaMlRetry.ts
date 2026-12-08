@@ -23,9 +23,8 @@ const MIN_TENTATIVAS_PARA_ALERTA_POR_IDADE = 3;
  * etiqueta desistindo de propósito nesse meio tempo. 1920 ≈ 20 dias de cobertura no mesmo
  * ritmo de 15 em 15 min (20 × 24 × 60 / 15) antes de desistir de verdade. */
 const MAX_TENTATIVAS_AUTO_RETRY = 1920;
-/** A partir do primeiro alerta, continua lembrando nesse intervalo enquanto o pedido
- * seguir sem etiqueta. */
-const HORAS_ENTRE_LEMBRETES = 6;
+// (2026-12-07) O re-lembrete de 6h (HORAS_ENTRE_LEMBRETES) foi removido: alerta sai 1x
+// por pedido; a cobrança recorrente vive no resumo diário de WhatsApp dos admins.
 
 export type EtiquetaMlRetrySummary = {
   avaliados: number;
@@ -156,10 +155,13 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
     pendentes += 1;
     const novasTentativas = (pedido.etiqueta_tentativas ?? 0) + 1;
     const criadoHaMuito = Date.now() - new Date(pedido.criado_em).getTime() > HORAS_ANTES_ALERTA * 3_600_000;
-    const ultimoAlertaMs = pedido.etiqueta_alerta_enviado_em ? new Date(pedido.etiqueta_alerta_enviado_em).getTime() : null;
-    const podeLembrarDeNovo = !ultimoAlertaMs || Date.now() - ultimoAlertaMs > HORAS_ENTRE_LEMBRETES * 3_600_000;
+    // 1 ÚNICA vez por pedido (decisão 2026-12-07): o re-lembrete a cada 6h gerou 13.852
+    // sinos em 30 dias (~460/dia) e enterrou todo alerta importante — o papel de "não
+    // deixar esquecer" migrou pro resumo diário de WhatsApp dos admins
+    // (notifyAdminsPedidosTravadosResumo) + aba do painel com contador.
+    const jaAlertou = Boolean(pedido.etiqueta_alerta_enviado_em);
     const deveAlertar =
-      podeLembrarDeNovo &&
+      !jaAlertou &&
       (novasTentativas >= MAX_TENTATIVAS_ANTES_ALERTA ||
         (criadoHaMuito && novasTentativas >= MIN_TENTATIVAS_PARA_ALERTA_POR_IDADE));
     const agora = new Date().toISOString();

@@ -10,7 +10,14 @@ import { notifyUserEmail } from "@/lib/notifyEmail";
 /** Tipos que, além do sino, também mandam e-mail — achado real 2026-11-11: fornecedor
  * contestar devolução é caso raro e financeiro, o seller precisa saber mesmo sem abrir o
  * painel. Os demais tipos continuam só sino, igual sempre foi. */
-const TIPOS_TAMBEM_EMAIL = new Set(["devolucao_contestada_fornecedor_seller", "devolucao_nao_procede_seller"]);
+const TIPOS_TAMBEM_EMAIL = new Set([
+  "devolucao_contestada_fornecedor_seller",
+  "devolucao_nao_procede_seller",
+  // 2026-12-07 ("email e sino por enquanto"): etiqueta pendente agora alerta 1 única vez
+  // por pedido (re-lembrete de 6h removido em etiquetaMlRetry.ts), então e-mail junto
+  // deixou de ser spam — e o seller precisa saber mesmo sem abrir o painel.
+  "etiqueta_pendente_manual",
+]);
 
 const TITULOS = {
   pedido_novo: "Novo pedido recebido",

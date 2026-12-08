@@ -6,6 +6,7 @@
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyUserEmail } from "@/lib/notifyEmail";
+import { notifyUserWhatsApp } from "@/lib/notifyUserWhatsApp";
 
 const TIPO_DIVERGENCIA = "ml_sync_divergencia_admin" as const;
 const TIPO_FALHA_RECORRENTE = "ml_sync_falha_recorrente_admin" as const;
@@ -125,35 +126,63 @@ export async function notifyAdminsMlSyncFalhaRecorrente(params: {
   );
 }
 
-/** Avisa o PRÓPRIO seller (sino + e-mail) — ele é quem precisa reconectar o Mercado Livre,
- * não o admin. Pedido explícito 2026-11-24 (Sr Stark): dono da conta precisa ser avisado
- * direto, com urgência, não só o admin descobrir sozinho. Dedup por janela de tempo é
- * responsabilidade de quem chama (ver cron ml-sync-alerta-admin) — repete a cada 2h
- * enquanto a falha persistir, não é aviso único. */
+/** Avisa o PRÓPRIO seller (sino + e-mail) quando a conexão ML dele quebra DE VERDADE —
+ * ele é quem reconecta (OAuth na conta dele). Recalibragem 2026-12-07 (Sr Stark: "fica
+ * alarmando ele à toa, ficam perguntando o que deu de erro no nosso sistema"):
+ * - RATE LIMIT → seller NÃO recebe NADA (resolve sozinho, não há ação dele; antes recebia
+ *   sino+e-mail a cada 2h até em pico de venda — 307 avisos/30d);
+ * - quebra real → máx 1x/DIA (dedupe de quem chama, ver mlSyncAlertaAdmin), texto deixando
+ *   explícito que NÃO é erro do DropCore + botão direto pra tela de reconexão;
+ * - admins ganham WhatsApp NA HORA (template dropcore_alerta) — o incidente no bolso. */
 export async function notifySellerMlSyncFalhaRecorrente(params: {
+  org_id: string;
   seller_id: string;
+  seller_nome: string;
   seller_user_id: string;
   qtd_pendente: number;
   qtd_esgotado: number;
   ultimo_erro: string | null;
 }): Promise<void> {
-  const rateLimit = ehErroRateLimit(params.ultimo_erro);
-  const titulo = rateLimit
-    ? "Atualização de estoque com atraso temporário no Mercado Livre"
-    : "Sua conexão com o Mercado Livre está com problema";
-  const mensagem = rateLimit
-    ? `${params.qtd_pendente} tentativa(s) ainda em andamento e ${params.qtd_esgotado} que já desistiram de tentar — o motivo é o próprio Mercado Livre limitando a quantidade de chamadas por um tempo (comum em pico de venda), não é problema de conexão nem precisa reconectar nada. Nosso sistema já está tentando de novo sozinho.`
-    : `O estoque dos seus anúncios não está sendo atualizado no Mercado Livre — ${params.qtd_pendente} tentativa(s) ainda em andamento e ${params.qtd_esgotado} que já desistiram de tentar. Último erro: "${params.ultimo_erro ?? "sem detalhe"}". Isso pode fazer você vender produto que não tem mais estoque. Reconecte agora em Integrações.`;
+  if (ehErroRateLimit(params.ultimo_erro)) return;
+
+  const qtdRepresado = params.qtd_pendente + params.qtd_esgotado;
+  const titulo = "Sua conexão com o Mercado Livre expirou — reconecte em 2 cliques";
+  const mensagem = `Não é um erro do DropCore: o Mercado Livre encerrou a autorização da sua conta (isso acontece periodicamente por segurança, ex: troca de senha ou token vencido). Enquanto não reconectar, o estoque dos seus anúncios NÃO atualiza no Mercado Livre — você pode vender produto sem estoque. ${qtdRepresado} atualização(ões) de estoque aguardando — serão aplicadas sozinhas assim que reconectar.`;
+  const ctaUrl = "https://www.dropcore.com.br/seller/integracoes-marketplace";
 
   await supabaseAdmin.from("notifications").insert({
     user_id: params.seller_user_id,
     tipo: TIPO_FALHA_RECORRENTE_SELLER,
     titulo,
     mensagem,
-    metadata: { seller_id: params.seller_id, qtd_pendente: params.qtd_pendente, qtd_esgotado: params.qtd_esgotado },
+    metadata: { seller_id: params.seller_id, qtd_pendente: params.qtd_pendente, qtd_esgotado: params.qtd_esgotado, url: ctaUrl },
   });
 
-  await notifyUserEmail({ userId: params.seller_user_id, subject: `${rateLimit ? "⏳" : "🚨"} ${titulo}`, titulo, mensagem });
+  await notifyUserEmail({
+    userId: params.seller_user_id,
+    subject: `🚨 ${titulo}`,
+    titulo,
+    mensagem,
+    ctaUrl,
+    ctaLabel: "Reconectar Mercado Livre",
+  });
+
+  // WhatsApp pros admins NA HORA — quebra real de conexão é incidente (memória: 3 casos
+  // reais que o Sr Stark só descobriu tarde). Trava natural de 1x/dia: este fluxo inteiro
+  // só roda 1x/dia por seller (dedupe do chamador).
+  const erroCurto = (params.ultimo_erro ?? "token expirado").replace(/\s+/g, " ").slice(0, 60);
+  const adminIds = await destinatariosAdmin(params.org_id);
+  for (const adminId of adminIds) {
+    await notifyUserWhatsApp({
+      userId: adminId,
+      tipo: "ml_sync_incidente",
+      templateName: "dropcore_alerta",
+      languageCode: "pt_BR",
+      bodyParams: [
+        `🚨 Conexão ML do seller ${params.seller_nome} QUEBROU (${erroCurto}) — estoque dele não atualiza no ML, ${qtdRepresado} sync(s) represado(s). Ele foi avisado pra reconectar; se não agir, cobra ele`,
+      ],
+    });
+  }
 }
 
 export {

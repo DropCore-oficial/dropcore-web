@@ -10,6 +10,9 @@ import { notifyAdminsMlSyncFalhaRecorrente, notifySellerMlSyncFalhaRecorrente } 
 
 const LIMITE_FALHAS = 5;
 const JANELA_DEDUP_HORAS = 2;
+/** Seller: 1x/DIA no máximo (recalibragem 2026-12-07 — a cada 2h era alarme demais,
+ * sellers mandavam mensagem perguntando "que erro é esse no sistema de vocês"). */
+const JANELA_DEDUP_SELLER_HORAS = 24;
 
 type ResumoFalha = {
   seller_id: string;
@@ -27,7 +30,8 @@ async function jaAvisadoRecentemente(
   sellerId: string,
   fornecedorId: string | null
 ): Promise<boolean> {
-  const desde = new Date(Date.now() - JANELA_DEDUP_HORAS * 60 * 60 * 1000).toISOString();
+  const janelaHoras = tipo === "ml_sync_falha_recorrente_seller" ? JANELA_DEDUP_SELLER_HORAS : JANELA_DEDUP_HORAS;
+  const desde = new Date(Date.now() - janelaHoras * 60 * 60 * 1000).toISOString();
   const { data } = await supabaseAdmin
     .from("notifications")
     .select("id, metadata")
@@ -96,7 +100,9 @@ export async function runMlSyncAlertaAdmin(): Promise<{ orgs_avaliadas: number; 
       if (!sellerRow?.user_id) continue;
 
       await notifySellerMlSyncFalhaRecorrente({
+        org_id: orgId,
         seller_id: sellerId,
+        seller_nome: dados.nome,
         seller_user_id: sellerRow.user_id,
         qtd_pendente: dados.qtd_pendente,
         qtd_esgotado: dados.qtd_esgotado,
