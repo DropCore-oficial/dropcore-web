@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  * ser aplicado) até alguém notar manualmente — é exatamente o que esta lista evita.
  */
 export const CRONS_ESPERADOS = [
+  "dropcore-alertas-envio-falhas",
   "dropcore-cleanup-net-http-response",
   "dropcore-creditos-expiracao",
   "dropcore-estoque-reserva-expira",

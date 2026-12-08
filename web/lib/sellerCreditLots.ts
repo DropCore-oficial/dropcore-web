@@ -199,6 +199,7 @@ export async function processarCreditosSellerCron(): Promise<ExpirarCreditosResu
       await notifyUserEmail({
         userId: sellerRow.user_id,
         subject: `${valorFmt} em créditos DropCore expiraram`,
+        tipo: "credito_expirado",
         titulo: "Créditos DropCore expirados",
         mensagem:
           `${valorFmt} em créditos DropCore expiraram após ${SELLER_CREDITO_MESES_VALIDADE} meses sem uso, conforme as regras aceitas no momento da recarga. O saldo deixou de estar disponível e não há reembolso.\n\n` +
@@ -296,6 +297,7 @@ async function enviarAvisoExpiracao(
     await notifyUserEmail({
       userId: sellerRow.user_id,
       subject: `Seus créditos DropCore expiram em 30 dias — ${valorFmt}`,
+      tipo: "credito_expira_30d",
       titulo: `Seus créditos DropCore expiram em 30 dias`,
       mensagem:
         `Olá, ${nome}!\n\n` +
@@ -320,6 +322,7 @@ async function enviarAvisoExpiracao(
     await notifyUserEmail({
       userId: sellerRow.user_id,
       subject: `Últimos 7 dias: créditos expirando — ${valorFmt}`,
+      tipo: "credito_expira_7d",
       titulo: `Últimos 7 dias: seus créditos expiram em ${dataFmt}`,
       mensagem:
         `Olá, ${nome}!\n\n` +

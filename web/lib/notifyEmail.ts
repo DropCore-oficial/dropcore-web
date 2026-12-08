@@ -42,6 +42,27 @@ function renderEmailHtml(params: { titulo: string; mensagem: string; ctaUrl?: st
 </div>`;
 }
 
+/** Registro em email_logs (via RPC, regra 9) — e-mail era o único canal sem rastro no
+ * banco (decisão 2026-12-08); falha do log é engolida, nunca derruba o envio. */
+async function registrarEmailLog(params: {
+  userId: string;
+  tipo: string;
+  assunto: string;
+  destinatario: string;
+  status: "enviado" | "falhou";
+  erro: string | null;
+}): Promise<void> {
+  const { error } = await supabaseAdmin.rpc("fn_email_log_registrar", {
+    p_user_id: params.userId,
+    p_tipo: params.tipo,
+    p_assunto: params.assunto,
+    p_destinatario: params.destinatario,
+    p_status: params.status,
+    p_erro: params.erro,
+  });
+  if (error) console.error("[notifyEmail] falha ao registrar email_log:", error.message);
+}
+
 /** Envia por e-mail o espelho de uma notificação já decidida pelo chamador, pro dono do user_id. */
 export async function notifyUserEmail(params: {
   userId: string;
@@ -50,17 +71,38 @@ export async function notifyUserEmail(params: {
   mensagem: string;
   ctaUrl?: string;
   ctaLabel?: string;
+  /** Slug do alerta (ex. "credito_expira_30d") — vai pro email_logs e pro placar diário. */
+  tipo?: string;
 }): Promise<void> {
   if (!resendConfigured) return;
+  const tipo = params.tipo ?? "generico";
+  let destinatario = "";
   try {
     const email = await getUserEmail(params.userId);
     if (!email) return;
+    destinatario = email;
     await sendEmail({
       to: email,
       subject: params.subject,
       html: renderEmailHtml(params),
     });
+    await registrarEmailLog({
+      userId: params.userId,
+      tipo,
+      assunto: params.subject,
+      destinatario,
+      status: "enviado",
+      erro: null,
+    });
   } catch (e: unknown) {
     console.error("[notifyEmail] falha ao enviar:", params.subject, e);
+    await registrarEmailLog({
+      userId: params.userId,
+      tipo,
+      assunto: params.subject,
+      destinatario,
+      status: "falhou",
+      erro: e instanceof Error ? e.message.slice(0, 500) : "erro desconhecido",
+    });
   }
 }

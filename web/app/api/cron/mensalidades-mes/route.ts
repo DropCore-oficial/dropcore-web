@@ -14,6 +14,7 @@ import {
   whatsappMensalidadeVencida,
   whatsappResumoInadimplentesAdmins,
 } from "@/lib/notifyMensalidadeWhatsApp";
+import { whatsappSaudeDiariaAdmins } from "@/lib/notifyAdminsSaudeEnvios";
 import { cicloMesAtualSaoPaulo } from "@/lib/mensalidadeDiaVencimento";
 import { expirarConvitesNaoAceitos } from "@/lib/expirarConvitesNaoAceitos";
 import { syncConvitesExpirandoOrgAdminNotifications } from "@/lib/convitesExpirandoOrgNotifications";
@@ -89,6 +90,14 @@ export async function GET(req: Request) {
         error: e instanceof Error ? e.message : "Erro",
       });
     }
+  }
+
+  // Placar diário de saúde dos envios (decisão 2026-12-08) — fora do loop de orgs (é
+  // global) e depois de tudo, pra falha aqui nunca atrapalhar a cobrança.
+  try {
+    await whatsappSaudeDiariaAdmins();
+  } catch (e: unknown) {
+    console.error("[mensalidades-mes] saúde diária falhou:", e);
   }
 
   const okCount = detalhes.filter((d) => d.ok).length;
