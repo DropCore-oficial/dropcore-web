@@ -15,6 +15,9 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { normalizeWhatsAppPhoneBR } from "@/lib/whatsappPhoneNormalize";
 import { sendWhatsAppTemplateMessage, whatsappCloudApiConfigured } from "@/lib/whatsappCloudApiClient";
 
+/** Resultado honesto do envio: quem marca "já avisei" (ex. cadência de mensalidade) só
+ * pode marcar quando `enviado` é true — pulado em silêncio (sem telefone) ou falha na Meta
+ * NÃO contam como aviso (bug 2026-12-08: seller marcado como cobrado sem receber nada). */
 export async function notifyUserWhatsApp(params: {
   userId: string;
   tipo: string;
@@ -22,8 +25,8 @@ export async function notifyUserWhatsApp(params: {
   languageCode: string;
   bodyParams: string[];
   notificationId?: string;
-}): Promise<void> {
-  if (!whatsappCloudApiConfigured) return;
+}): Promise<{ enviado: boolean }> {
+  if (!whatsappCloudApiConfigured) return { enviado: false };
 
   try {
     const { data: destinatario, error } = await supabaseAdmin.rpc("fn_whatsapp_destinatario_por_user_id", {
@@ -31,12 +34,15 @@ export async function notifyUserWhatsApp(params: {
     });
     if (error) {
       console.error("[notifyUserWhatsApp] falha ao resolver destinatário:", error.message);
-      return;
+      return { enviado: false };
     }
 
     const row = Array.isArray(destinatario) ? destinatario[0] : null;
     const telefoneE164 = normalizeWhatsAppPhoneBR(row?.telefone);
-    if (!telefoneE164) return;
+    if (!telefoneE164) {
+      console.error("[notifyUserWhatsApp] destinatário sem telefone, envio pulado:", params.tipo, params.userId);
+      return { enviado: false };
+    }
 
     const resultado = await sendWhatsAppTemplateMessage({
       toE164: telefoneE164,
@@ -59,7 +65,9 @@ export async function notifyUserWhatsApp(params: {
     if (!resultado.ok) {
       console.error("[notifyUserWhatsApp] falha ao enviar:", params.templateName, resultado.error);
     }
+    return { enviado: resultado.ok };
   } catch (e: unknown) {
     console.error("[notifyUserWhatsApp] erro inesperado:", params.templateName, e);
+    return { enviado: false };
   }
 }

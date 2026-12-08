@@ -142,7 +142,7 @@ export async function whatsappMensalidadeVencendo(orgId: string): Promise<void> 
     // original: a Meta recategorizou o 1º texto (com "evite o bloqueio") de UTILITY pra
     // MARKETING (~8x mais caro). Lembrete de pagamento seco permanece UTILITY.
     const total = Number(r.valor);
-    await notifyUserWhatsApp({
+    const { enviado } = await notifyUserWhatsApp({
       userId,
       tipo: "mensalidade_vencendo",
       templateName: "dropcore_mensalidade_lembrete",
@@ -154,7 +154,11 @@ export async function whatsappMensalidadeVencendo(orgId: string): Promise<void> 
         vencimentoComContagem(vencimento, diasRestantes),
       ],
     });
-    await supabaseAdmin.rpc("fn_mensalidade_wa_marcar", { p_id: r.id, p_evento: "vencendo" });
+    // Só marca quando o WhatsApp saiu de verdade — pulado/falhou tenta de novo no
+    // próximo cron (bug 2026-12-08: marcava como avisado sem ter enviado nada).
+    if (enviado) {
+      await supabaseAdmin.rpc("fn_mensalidade_wa_marcar", { p_id: r.id, p_evento: "vencendo" });
+    }
   }
 }
 
@@ -172,7 +176,7 @@ async function enviarVencida(
   if (!userId) return;
 
   const total = Number(m.valor);
-  await notifyUserWhatsApp({
+  const { enviado } = await notifyUserWhatsApp({
     userId,
     tipo: "mensalidade_vencida",
     templateName: "dropcore_mensalidade_vencida",
@@ -184,7 +188,11 @@ async function enviarVencida(
       BRL.format(total),
     ],
   });
-  await supabaseAdmin.rpc("fn_mensalidade_wa_marcar", { p_id: m.id, p_evento: "vencida" });
+  // Só marca quando o WhatsApp saiu de verdade — pulado/falhou mantém a mensalidade
+  // elegível pro próximo cron (bug 2026-12-08: marcava como avisado sem ter enviado).
+  if (enviado) {
+    await supabaseAdmin.rpc("fn_mensalidade_wa_marcar", { p_id: m.id, p_evento: "vencida" });
+  }
 }
 
 /**

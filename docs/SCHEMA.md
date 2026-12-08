@@ -4020,6 +4020,14 @@ acontecer, nessa hora vira migração destrutiva de verdade (regra inegociável 
   telefone a partir do `user_id`, via `org_members` (mesmo padrão de
   `notifyFornecedorPedidoParaPostar.ts`, só invertido), testado ao vivo com fornecedor real
   (Djulios) e devolvendo o telefone certo. `SECURITY DEFINER`, só `service_role`.
+  **Corrigida em 2026-12-08** (`fix-fn-whatsapp-destinatario-seller-fallback.sql`): a
+  versão original só olhava `org_members`, mas seller é vinculado por `sellers.user_id`
+  direto (0 dos 15 sellers tinham `org_members.seller_id`) — TODO WhatsApp pra seller era
+  pulado em silêncio. Agora resolve em ordem de prioridade explícita (fornecedor via
+  org_members → seller via org_members → **seller via `sellers.user_id`** → admin/owner
+  sem vínculo via `org_members.telefone`), ignorando telefone nulo/vazio pra cair no
+  próximo candidato (UNION ALL + LIMIT sem ORDER BY não garantia ordem). Índices:
+  `idx_sellers_user_id`, `idx_org_members_user_id`.
 - Tabela nova `whatsapp_mensagens` (`create-whatsapp-mensagens.sql`) — log de envio +
   correlação com status de entrega que chega depois via webhook (`wamid` da Meta). RLS
   ligada, sem policy de leitura ampla ainda (só as 2 RPCs abaixo acessam): `fn_whatsapp_
@@ -4031,7 +4039,11 @@ acontecer, nessa hora vira migração destrutiva de verdade (regra inegociável 
 - `lib/notifyUserWhatsApp.ts` — espelho de `notifyEmail.ts`, mesmo critério (telefone
   presente = manda), mas por template (`templateName`/`bodyParams` em vez de
   `titulo`/`mensagem` livres, pois proativo exige template aprovado); falha nunca derruba o
-  fluxo principal, só loga.
+  fluxo principal, só loga. **Desde 2026-12-08 retorna `{ enviado: boolean }`**: quem
+  controla cadência (ex. `fn_mensalidade_wa_marcar` em `notifyMensalidadeWhatsApp.ts`) só
+  marca "avisado" quando `enviado === true` — pulado em silêncio (sem telefone) ou falha
+  na Meta não contam como aviso (bug: 4 vencidas + 5 vencendo foram marcadas como
+  cobradas em 07-08/12 sem nenhuma mensagem existir; marcações resetadas no banco).
 - `app/api/webhooks/whatsapp/route.ts` — GET faz o handshake (`hub.verify_token`); POST
   valida `x-hub-signature-256` em `lib/whatsappWebhookSignature.ts`. **Diferente do Mercado
   Pago** (que assina um manifest textual construído a partir de id/ts — ver
