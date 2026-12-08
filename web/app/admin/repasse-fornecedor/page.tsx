@@ -23,6 +23,8 @@ type PreviewItem = {
   fornecedor_id: string;
   fornecedor_nome: string;
   valor_fornecedor: number;
+  valor_bruto_fornecedor?: number;
+  valor_fulfillment_dropcore?: number;
   valor_dropcore: number;
 };
 
@@ -39,6 +41,7 @@ type Preview = {
   por_fornecedor: PreviewItem[];
   total_fornecedores: number;
   total_dropcore: number;
+  total_fulfillment_dropcore?: number;
 };
 type FutureCyclePreview = {
   ciclo_repasse: string;
@@ -460,10 +463,16 @@ export default function RepasseFornecedorPage() {
                       <div className="px-3 py-2.5 text-center">
                         <p className="text-[11px] text-[var(--muted)] mb-0.5">Fornecedores</p>
                         <p className="text-base font-bold text-[var(--foreground)] tabular-nums">{BRL.format(preview.total_fornecedores)}</p>
+                        {(preview.total_fulfillment_dropcore ?? 0) > 0 && (
+                          <p className="text-[10px] text-[var(--muted)] tabular-nums">já com −{BRL.format(preview.total_fulfillment_dropcore ?? 0)} de taxa CD</p>
+                        )}
                       </div>
                       <div className="px-3 py-2.5 text-center">
                         <p className="text-[11px] text-[var(--muted)] mb-0.5">DropCore</p>
                         <p className="text-base font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">{BRL.format(preview.total_dropcore)}</p>
+                        {(preview.total_fulfillment_dropcore ?? 0) > 0 && (
+                          <p className="text-[10px] text-[var(--muted)] tabular-nums">+ taxa CD {BRL.format(preview.total_fulfillment_dropcore ?? 0)}</p>
+                        )}
                       </div>
                     </div>
 
@@ -477,7 +486,14 @@ export default function RepasseFornecedorPage() {
                       {preview.por_fornecedor.map((row) => (
                         <div key={row.fornecedor_id} className="px-3 py-2.5 border-b border-[var(--card-border)]/40 last:border-0 grid grid-cols-[1fr_auto_auto] gap-3 items-center">
                           <span className="text-sm text-[var(--foreground)] truncate">{row.fornecedor_nome}</span>
-                          <span className="text-sm tabular-nums text-[var(--muted)] text-right w-28">{BRL.format(row.valor_fornecedor)}</span>
+                          <span className="text-right w-28">
+                            <span className="block text-sm tabular-nums text-[var(--muted)]">{BRL.format(row.valor_fornecedor)}</span>
+                            {(row.valor_fulfillment_dropcore ?? 0) > 0 && (
+                              <span className="block text-[10px] tabular-nums text-[var(--muted)]/80">
+                                {BRL.format(row.valor_bruto_fornecedor ?? row.valor_fornecedor)} − {BRL.format(row.valor_fulfillment_dropcore ?? 0)} CD
+                              </span>
+                            )}
+                          </span>
                           <span className="text-sm tabular-nums text-emerald-700 dark:text-emerald-400 text-right w-24">{BRL.format(row.valor_dropcore)}</span>
                         </div>
                       ))}
@@ -561,6 +577,9 @@ export default function RepasseFornecedorPage() {
                   <div className="rounded-xl border border-[var(--card-border)] px-3 py-2.5 text-center">
                     <p className="text-[11px] text-[var(--muted)] mb-0.5">Fornecedores</p>
                     <p className="text-sm font-semibold tabular-nums text-[var(--foreground)]">{BRL.format(preview.total_fornecedores)}</p>
+                    {(preview.total_fulfillment_dropcore ?? 0) > 0 && (
+                      <p className="text-[10px] text-[var(--muted)] tabular-nums">já com −{BRL.format(preview.total_fulfillment_dropcore ?? 0)} de taxa CD</p>
+                    )}
                   </div>
                   <div className="rounded-xl border border-[var(--card-border)] px-3 py-2.5 text-center">
                     <p className="text-[11px] text-[var(--muted)] mb-0.5">DropCore</p>

@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 
     const { data: rows, error, count } = await supabaseAdmin
       .from("financial_repasse_fornecedor")
-      .select("id, fornecedor_id, ciclo_repasse, valor_total, status, atualizado_em", { count: "exact" })
+      .select("id, fornecedor_id, ciclo_repasse, valor_total, valor_bruto_fornecedor, valor_fulfillment_dropcore, status, atualizado_em", { count: "exact" })
       .eq("org_id", org_id)
       .in("status", statusesFiltro)
       .order("ciclo_repasse", { ascending: false })
@@ -68,23 +68,26 @@ export async function GET(req: Request) {
       fornecedor_nome: fornMap[r.fornecedor_id] ?? "—",
       ciclo_repasse: r.ciclo_repasse,
       valor_total: Number(r.valor_total),
+      valor_bruto_fornecedor: Number(r.valor_bruto_fornecedor ?? 0),
+      valor_fulfillment_dropcore: Number(r.valor_fulfillment_dropcore ?? 0),
       status: r.status,
       atualizado_em: r.atualizado_em,
     }));
 
     // Receita DropCore por ciclo (informativo — não é um valor a pagar ao fornecedor).
     const ciclosPresentes = [...new Set(items.map((i) => i.ciclo_repasse))];
-    let ciclos: { ciclo_repasse: string; total_dropcore: number; total_fornecedores: number }[] = [];
+    let ciclos: { ciclo_repasse: string; total_dropcore: number; total_fornecedores: number; total_fulfillment_dropcore: number }[] = [];
     if (ciclosPresentes.length > 0) {
       const { data: ciclosRows } = await supabaseAdmin
         .from("financial_ciclos_repasse")
-        .select("ciclo_repasse, total_dropcore, total_fornecedores")
+        .select("ciclo_repasse, total_dropcore, total_fornecedores, total_fulfillment_dropcore")
         .eq("org_id", org_id)
         .in("ciclo_repasse", ciclosPresentes);
       ciclos = (ciclosRows ?? []).map((c) => ({
         ciclo_repasse: c.ciclo_repasse,
         total_dropcore: Number(c.total_dropcore),
         total_fornecedores: Number(c.total_fornecedores),
+        total_fulfillment_dropcore: Number(c.total_fulfillment_dropcore ?? 0),
       }));
     }
     const totalDropcore = ciclos.reduce((s, c) => s + c.total_dropcore, 0);

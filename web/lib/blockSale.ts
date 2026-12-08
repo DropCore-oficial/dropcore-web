@@ -46,6 +46,21 @@ export async function executeBlockSale(input: BlockSaleInput): Promise<BlockSale
     return { ok: false, code: "SELLER_NAO_ENCONTRADO" };
   }
 
+  // Taxa de fulfillment do CD: capturada aqui (cópia de fornecedores.cd_fulfillment_taxa_valor)
+  // pra não retroagir se a taxa mudar depois. Deduzida do valor_fornecedor só no repasse.
+  let valor_fulfillment_dropcore = 0;
+  if (input.fornecedor_id) {
+    const { data: fornecedorCd } = await supabaseAdmin
+      .from("fornecedores")
+      .select("opera_no_cd, cd_fulfillment_taxa_valor")
+      .eq("id", input.fornecedor_id)
+      .eq("org_id", input.org_id)
+      .single();
+    if (fornecedorCd?.opera_no_cd) {
+      valor_fulfillment_dropcore = Math.max(0, toNum(fornecedorCd.cd_fulfillment_taxa_valor));
+    }
+  }
+
   const { data: saldoRows, error: saldoErr } = await supabaseAdmin.rpc("fn_seller_saldo_from_ledger", {
     p_seller_id: input.seller_id,
   });
@@ -81,6 +96,7 @@ export async function executeBlockSale(input: BlockSaleInput): Promise<BlockSale
       valor_fornecedor,
       valor_dropcore,
       valor_total,
+      valor_fulfillment_dropcore,
       status: "BLOQUEADO",
       ciclo_repasse: ciclo_repasse ?? undefined,
       referencia: input.pedido_id ? `pedido ${input.pedido_id}` : null,

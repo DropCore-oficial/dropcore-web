@@ -2996,6 +2996,26 @@ criação. `repasse-semanal` (GET preview e POST fechamento) deduz o fulfillment
 em `financial_ciclos_repasse.total_fulfillment_dropcore` — nunca mistura com
 `total_dropcore` (comissão).
 
+> **Correção (2026-12-08)**: o parágrafo acima descrevia a captura como entregue, mas o
+> código em produção **não tinha** — `executeBlockSale` nunca gravou
+> `valor_fulfillment_dropcore` (nem aceita a forma `itens: [...]`, que segue não
+> existindo), então toda linha do ledger da história ficou com 0 e o repasse nunca
+> descontou taxa de CD de ninguém (CONSENSO R$3,50 e DIEGO PEREIRA R$1,50 configurados e
+> jamais cobrados). Corrigido em 2026-12-08: `blockSale.ts` agora busca
+> `fornecedores.opera_no_cd` + `cd_fulfillment_taxa_valor` e carimba na linha quando
+> `opera_no_cd = true`; linhas já existentes de ciclos não fechados (>= 2026-12-08) foram
+> carimbadas retroativamente via
+> `web/scripts/fix-carimbo-retroativo-fulfillment-cd-ledger.sql` (6 linhas; ciclos pagos
+> até 2026-12-01 não foram tocados). O lado da leitura (`repasse-semanal` deduzindo) já
+> estava correto e não mudou. Na mesma data: o WhatsApp de repasse pago
+> (`notifyFornecedorRepassePago.ts`, `vendasDoCiclo`) passou a contar só linha `PAGO` —
+> antes somava bloqueada/cancelada/em devolução e a guarda de consistência nunca fechava
+> pra fornecedor com volume (caía sempre no fallback resumido); e o admin passou a ver a
+> taxa de CD discriminada em `/admin/repasse-fornecedor` (resumo + linha por fornecedor
+> "bruto − taxa CD") e `/admin/a-pagar-fornecedores` (coluna Valor + resumo por ciclo),
+> via campos que as APIs dessas telas já devolviam/passaram a devolver
+> (`valor_bruto_fornecedor`/`valor_fulfillment_dropcore`/`total_fulfillment_dropcore`).
+
 **Núcleo multi-ledger + devolução por item + telas (2026-11-21, completo)**:
 `resolveLedgerForPedido.ts` ganhou `resolveLedgerIdsForPedido` (array) —
 `pedidoPostadoPromote.ts` (`promoverPedidoParaPostado`/`repararExtratoBloqueado`) e a cópia
@@ -4219,3 +4239,30 @@ dos demais ~28 `lib/notify*.ts` (decidir quem recebe o quê), OTP de login por W
   seção 5 (uso exclusivo, sem saque/reembolso, validade 6 meses, expiração reverte ao
   DropCore, avisos 30/7d) — antes os termos institucionais não mencionavam expiração.
   `updatedAt` → 08/12/2026.
+
+## Observabilidade dos avisos — email_logs, alerta de falha e placar diário (2026-12-08)
+
+- **`email_logs`** (`add-email-logs-e-saude-envios.sql`): e-mail era o único canal sem
+  rastro no banco (Resend fire-and-forget). Colunas: user_id, tipo (slug do alerta),
+  assunto, destinatario, status (`enviado`/`falhou` + CHECK), erro, criado_em. RLS ligada
+  SEM policy (só service_role via RPC). Índices: criado_em desc, (status, criado_em).
+  `lib/notifyEmail.ts` ganhou param opcional `tipo` e registra todo envio via
+  `fn_email_log_registrar`.
+- **RPCs** (todas SECURITY DEFINER, só service_role): `fn_email_log_registrar(...)`
+  (insert), `fn_envios_falhas_janela(p_desde)` (falhas agrupadas WhatsApp+e-mail —
+  exclui tipo `envio_falhas_alerta` pra não retroalimentar o próprio alerta),
+  `fn_envios_saude_resumo(p_desde, p_ate)` (contadores do placar). Índices novos em
+  `whatsapp_mensagens`: criado_em desc e (status, criado_em) — só existia o composto
+  (user_id, tipo, criado_em).
+- **Alerta horário de falha de envio**: `lib/notifyAdminsSaudeEnvios.ts`
+  (`whatsappAlertaEnvioFalhasAdmins`) + rota `app/api/cron/alertas-envio-falhas` +
+  pg_cron `dropcore-alertas-envio-falhas` aos :10 de cada hora (agendado APÓS o deploy
+  da rota — está no fim do script SQL). Agrupado (máx 3 grupos no texto), trava 55min
+  por admin, template `dropcore_alerta`. Adicionado em CRONS_ESPERADOS do healthcheck.
+- **Placar diário de saúde** (`whatsappSaudeDiariaAdmins`): 1 mensagem fixa por dia no
+  cron das 8h (`mensalidades-mes`, fora do loop de orgs), janela "ontem" em BRT, trava
+  1x/dia. SEMPRE sai (até zerado) — é o canário: placar não chegou = canal de aviso caiu.
+  Não entrou no template `dropcore_inadimplentes_resumo` porque template da Meta é fixo
+  (3 vars, sem linha extra); sai como mensagem própria via `dropcore_alerta` (~R$1,20/mês).
+- Tipos novos em `whatsapp_mensagens.tipo`: `envio_falhas_alerta`, `saude_diaria`; em
+  `email_logs.tipo`: `credito_expira_30d`/`_7d`/`credito_expirado`, `generico` (default).

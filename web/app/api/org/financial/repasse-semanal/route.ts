@@ -437,6 +437,19 @@ export async function POST(req: Request) {
     // Recalcular repasse por fornecedor com totais completos. valor_total é o LÍQUIDO
     // efetivamente pago (bruto - taxa de fulfillment CD) — comissão DropCore nunca entra
     // aqui, é receita separada já excluída do lado do fornecedor desde o ledger.
+    // Refechamento de ciclo antigo (pra varrer pedido atrasado) NUNCA volta repasse já
+    // pago pra "pendente" — incidente real 2026-12-08: refechar 10/11 devolveu DJULIOS e
+    // CONSENSO (pagos em 12/11) pra fila "A pagar". Os valores são recalculados normal
+    // (se um fornecedor já pago ganhar valor novo, a diferença aparece no valor_total);
+    // só o status/pago_em de quem já está "pago" é preservado.
+    const { data: repassesExistentes } = await supabaseAdmin
+      .from("financial_repasse_fornecedor")
+      .select("fornecedor_id, status")
+      .eq("org_id", org_id)
+      .eq("ciclo_repasse", ciclo_repasse);
+    const statusJaPago = new Set(
+      (repassesExistentes ?? []).filter((r) => r.status === "pago").map((r) => r.fornecedor_id)
+    );
     for (const fid of Object.keys(cicloTotais)) {
       if (!uuidRegex.test(fid)) continue;
       const v = cicloTotais[fid];
@@ -451,7 +464,7 @@ export async function POST(req: Request) {
           valor_total: vf - vfull,
           valor_bruto_fornecedor: vf,
           valor_fulfillment_dropcore: vfull,
-          status: "pendente",
+          status: statusJaPago.has(fid) ? "pago" : "pendente",
           atualizado_em: now,
         },
         { onConflict: "fornecedor_id,ciclo_repasse" }

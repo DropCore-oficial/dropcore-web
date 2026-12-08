@@ -47,12 +47,16 @@ function cicloVizinho(cicloYmd: string, dias: number): string {
 type LedgerRow = { pedido_id: string | null; valor_fornecedor: number; valor_fulfillment_dropcore: number | null };
 
 async function vendasDoCiclo(orgId: string, fornecedorId: string, cicloYmd: string) {
+  // Só linha PAGA: o ciclo pode ter linha bloqueada/cancelada/em devolução que não entra
+  // no valor pago — contar essas fazia a guarda nunca fechar pra fornecedor com volume
+  // (DJULIOS caía sempre no fallback resumido) e inflava as "vendas brutas" do relatório.
   const { data } = await supabaseAdmin
     .from("financial_ledger")
     .select("pedido_id, valor_fornecedor, valor_fulfillment_dropcore")
     .eq("org_id", orgId)
     .eq("fornecedor_id", fornecedorId)
     .eq("ciclo_repasse", cicloYmd)
+    .eq("status", "PAGO")
     .in("tipo", ["BLOQUEIO", "VENDA"]);
   const rows = (await semPedidosDeTeste((data ?? []) as LedgerRow[])) as LedgerRow[];
   const bruto = rows.reduce((s, r) => s + Number(r.valor_fornecedor ?? 0), 0);

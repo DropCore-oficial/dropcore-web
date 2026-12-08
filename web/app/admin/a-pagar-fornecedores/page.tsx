@@ -20,6 +20,8 @@ type Item = {
   fornecedor_nome: string;
   ciclo_repasse: string;
   valor_total: number;
+  valor_bruto_fornecedor?: number;
+  valor_fulfillment_dropcore?: number;
   status: string;
 };
 
@@ -27,6 +29,7 @@ type CicloResumo = {
   ciclo_repasse: string;
   total_dropcore: number;
   total_fornecedores: number;
+  total_fulfillment_dropcore?: number;
 };
 
 const btnPrimary: CSSProperties = { padding: "8px 16px", background: "#16a34a", color: "#fff", border: "none", borderRadius: 6, cursor: "pointer", fontSize: 14 };
@@ -235,6 +238,9 @@ export default function APagarFornecedoresPage() {
                     <span className="font-medium">{formatDate(c.ciclo_repasse)}</span>
                     <span>
                       Fornecedores {formatMoney(c.total_fornecedores)} · <span style={{ color: "#16a34a" }}>DropCore {formatMoney(c.total_dropcore)}</span>
+                      {(c.total_fulfillment_dropcore ?? 0) > 0 && (
+                        <span style={{ color: "var(--muted)" }}> · Taxa CD {formatMoney(c.total_fulfillment_dropcore ?? 0)}</span>
+                      )}
                     </span>
                   </div>
                 ))}
@@ -258,7 +264,14 @@ export default function APagarFornecedoresPage() {
                   <tr key={r.id} style={{ borderBottom: "1px solid var(--card-border)" }}>
                     <td style={{ padding: "10px 8px" }}>{r.fornecedor_nome}</td>
                     <td style={{ padding: "10px 8px" }}>{formatDate(r.ciclo_repasse)}</td>
-                    <td style={{ padding: "10px 8px", textAlign: "right" }}>{formatMoney(r.valor_total)}</td>
+                    <td style={{ padding: "10px 8px", textAlign: "right" }}>
+                      {formatMoney(r.valor_total)}
+                      {(r.valor_fulfillment_dropcore ?? 0) > 0 && (
+                        <span className="block text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
+                          {formatMoney(r.valor_bruto_fornecedor ?? r.valor_total)} − {formatMoney(r.valor_fulfillment_dropcore ?? 0)} CD
+                        </span>
+                      )}
+                    </td>
                     <td style={{ padding: "10px 8px" }}>{r.status}</td>
                     <td style={{ padding: "10px 8px" }}>
                       {(r.status === "pendente" || r.status === "liberado") && (
@@ -301,7 +314,14 @@ export default function APagarFornecedoresPage() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-sm font-semibold text-[var(--foreground)]">{r.fornecedor_nome}</span>
-                  <span className="text-sm font-semibold tabular-nums text-[var(--foreground)]">{formatMoney(r.valor_total)}</span>
+                  <span className="text-right">
+                    <span className="block text-sm font-semibold tabular-nums text-[var(--foreground)]">{formatMoney(r.valor_total)}</span>
+                    {(r.valor_fulfillment_dropcore ?? 0) > 0 && (
+                      <span className="block text-[10px] tabular-nums" style={{ color: "var(--muted)" }}>
+                        {formatMoney(r.valor_bruto_fornecedor ?? r.valor_total)} − {formatMoney(r.valor_fulfillment_dropcore ?? 0)} CD
+                      </span>
+                    )}
+                  </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2 text-xs" style={{ color: "var(--muted)" }}>
                   <span>Ciclo {formatDate(r.ciclo_repasse)}</span>
