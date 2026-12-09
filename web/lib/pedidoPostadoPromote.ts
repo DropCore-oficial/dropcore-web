@@ -62,10 +62,16 @@ export async function promoverPedidoParaPostado(params: {
 
     // 1 linha por fornecedor presente no pedido (ver blockSale.ts) — todas avançam juntas
     // na mesma transição de status, cada uma com seu próprio valor_fornecedor/fulfillment.
+    // `.eq("status", "BLOQUEADO")`: a única transição legítima aqui é BLOQUEADO →
+    // AGUARDANDO_REPASSE. Sem essa trava, um refire (webhook duplicado do ML, retry de
+    // cron, código antigo) rebobinava linha já PAGA/EM_DEVOLUCAO e recarimbava o ciclo —
+    // dinheiro já pago reaparecia como "a pagar" (incidente CONSENSO ciclo 10/11,
+    // descoberto 2026-12-08). Linha que não está BLOQUEADA simplesmente não é tocada.
     const { error: upLedgerErr } = await supabaseAdmin
       .from("financial_ledger")
       .update({ status: "AGUARDANDO_REPASSE", ciclo_repasse, atualizado_em: now })
-      .in("id", ledgerIds);
+      .in("id", ledgerIds)
+      .eq("status", "BLOQUEADO");
 
     if (upLedgerErr) {
       console.error("[promoverPedidoParaPostado] ledger update:", upLedgerErr.message);
