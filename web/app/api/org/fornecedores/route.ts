@@ -24,7 +24,7 @@ export async function GET(req: Request) {
     const { data, error } = await supabaseAdmin
       .from("fornecedores")
       .select(
-        "id, nome, org_id, status, premium, sla_postagem_dias, janela_validacao_dias, criado_em, cnpj, telefone, email_comercial, opera_no_cd, cd_fulfillment_taxa_valor"
+        "id, nome, org_id, status, premium, sla_postagem_dias, janela_validacao_dias, criado_em, cnpj, telefone, email_comercial, opera_no_cd, cd_fulfillment_taxa_valor, chave_pix, nome_banco, nome_no_banco, agencia, conta, tipo_conta"
       )
       .eq("org_id", orgId)
       .order("nome", { ascending: true });

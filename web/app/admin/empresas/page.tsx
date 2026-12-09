@@ -29,10 +29,34 @@ type Fornecedor = {
   convite_pendente_expira_em?: string | null;
   opera_no_cd?: boolean;
   cd_fulfillment_taxa_valor?: number;
+  chave_pix?: string | null;
+  nome_banco?: string | null;
+  nome_no_banco?: string | null;
+  agencia?: string | null;
+  conta?: string | null;
+  tipo_conta?: string | null;
 };
 
 function diasParaVencerConvite(iso: string): number {
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / (24 * 60 * 60 * 1000)));
+}
+
+/** Botão "Copiar PIX" do card do fornecedor — mesmo padrão da fila A pagar. */
+function BotaoCopiarPix({ chave }: { chave: string }) {
+  const [copiado, setCopiado] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard.writeText(chave);
+        setCopiado(true);
+        setTimeout(() => setCopiado(false), 2000);
+      }}
+      className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+    >
+      {copiado ? "Copiado ✓" : "Copiar PIX"}
+    </button>
+  );
 }
 
 export default function AdminEmpresasPage() {
@@ -408,6 +432,32 @@ export default function AdminEmpresasPage() {
                   <div className="flex flex-wrap gap-x-3 gap-y-0.5">
                     <dt className="text-[var(--muted)] shrink-0">E-mail</dt>
                     <dd className="break-all">{emp.email_comercial?.trim() || "—"}</dd>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <dt className="text-[var(--muted)] shrink-0">Chave PIX</dt>
+                    <dd className="flex flex-wrap items-center gap-1.5">
+                      {emp.chave_pix?.trim() ? (
+                        <>
+                          <span className="font-mono break-all">{emp.chave_pix}</span>
+                          <BotaoCopiarPix chave={emp.chave_pix} />
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </dd>
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5">
+                    <dt className="text-[var(--muted)] shrink-0">Banco</dt>
+                    <dd>
+                      {[
+                        emp.nome_banco?.trim(),
+                        emp.agencia?.trim() ? `ag ${emp.agencia.trim()}` : null,
+                        emp.conta?.trim() ? `${emp.tipo_conta === "poupanca" ? "cp" : "cc"} ${emp.conta.trim()}` : null,
+                        emp.nome_no_banco?.trim(),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </dd>
                   </div>
                 </dl>
                 <p className="text-[11px] text-[var(--muted)] mt-1.5">
