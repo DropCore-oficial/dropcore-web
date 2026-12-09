@@ -27,6 +27,7 @@ import {
   varrerDevolucoesMlTodosSellers,
   varrerPedidosEntreguesPorMediacao,
   verificarEntregasFisicasDevolucao,
+  processarClaimsFechadosDevolucao,
 } from "@/lib/mlDevolucaoDeteccao";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -70,7 +71,10 @@ export async function GET(req: Request) {
     const varredura = await varrerDevolucoesMlTodosSellers();
     const varreduraPorPedido = await varrerPedidosEntreguesPorMediacao();
     const entregas = await verificarEntregasFisicasDevolucao();
-    return NextResponse.json({ ok: true, varredura, varreduraPorPedido, entregas });
+    // Passo 4 (2026-12-09): claim já FECHADO no ML com a linha ainda EM_DEVOLUCAO —
+    // destrava os desfechos sem retorno físico e carimba os `item_returned` perdidos.
+    const claimsFechados = await processarClaimsFechadosDevolucao();
+    return NextResponse.json({ ok: true, varredura, varreduraPorPedido, entregas, claimsFechados });
   } catch (e: unknown) {
     console.error("[cron/ml-devolucao-varredura]", e);
     return NextResponse.json(

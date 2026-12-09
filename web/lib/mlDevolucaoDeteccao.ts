@@ -34,6 +34,7 @@ import {
   mlBuscarOrderDetalheBruto,
   mlBuscarShipmentDetalheBruto,
   mlBuscarClaimDetalhe,
+  mlBuscarReclamacaoDetalheBruto,
   type MercadoLivreAuthContext,
   type MercadoLivreReclamacao,
 } from "@/lib/mercadoLivreApiClient";
@@ -580,4 +581,118 @@ export async function verificarEntregasFisicasDevolucao(): Promise<{
   }
 
   return { verificadas, entregasConfirmadas, erros };
+}
+
+/** Passo 4 da varredura (2026-12-09): devolução travada cujo claim o ML já FECHOU sem o
+ * sinal de entrega física nunca ter chegado — era o buraco que criava "zumbi" (achado
+ * real: 19 linhas EM_DEVOLUCAO com claim encerrado há semanas, R$ 667,50 presos; 17
+ * `item_returned` que o passo 3 nunca confirmou + 1 cobertura sem retorno + 1 prazo de
+ * devolução expirado). Desfechos tratados (allowlist conservadora, qualquer outro motivo
+ * de fechamento só loga e deixa travado pra análise humana):
+ * - `item_returned` → carimba a confirmação de chegada AGORA (mesma RPC/notify do passo
+ *   3), o fornecedor ganha as 72h normais pra contestar e a liberação automática assume.
+ * - `return_expired` / `coverage_decision` → não existe (nem vai existir) retorno físico;
+ *   venda mantida: `fn_devolucao_venda_mantida_liberar` devolve a linha pro fluxo do
+ *   fornecedor (AGUARDANDO_REPASSE no próximo ciclo).
+ * Linha contestada pelo fornecedor nunca é tocada aqui (segue o fluxo humano). */
+export async function processarClaimsFechadosDevolucao(): Promise<{
+  verificadas: number;
+  entregasCarimbadas: number;
+  vendasMantidas: number;
+  desfechosDesconhecidos: number;
+  erros: number;
+}> {
+  const { data: pendentes, error } = await supabaseAdmin
+    .from("seller_ml_devolucoes_detectadas")
+    .select("ml_claim_id, seller_id, org_id, ledger_id, fornecedor_id, pedido_id")
+    .not("ledger_id", "is", null);
+  if (error) {
+    console.error("[claims-fechados-devolucao] erro ao listar pendentes:", error.message);
+    return { verificadas: 0, entregasCarimbadas: 0, vendasMantidas: 0, desfechosDesconhecidos: 0, erros: 1 };
+  }
+  if (!pendentes || pendentes.length === 0) {
+    return { verificadas: 0, entregasCarimbadas: 0, vendasMantidas: 0, desfechosDesconhecidos: 0, erros: 0 };
+  }
+
+  const ledgerIds = [...new Set(pendentes.map((p) => p.ledger_id as string))];
+  const { data: ledgers } = await supabaseAdmin
+    .from("financial_ledger")
+    .select("id")
+    .in("id", ledgerIds)
+    .eq("status", "EM_DEVOLUCAO")
+    .is("em_devolucao_entrega_confirmada_ml_em", null)
+    .is("fornecedor_contestou_em", null);
+  const elegiveis = new Set((ledgers ?? []).map((l) => l.id as string));
+  const alvo = pendentes.filter((p) => elegiveis.has(p.ledger_id as string));
+  if (alvo.length === 0) {
+    return { verificadas: 0, entregasCarimbadas: 0, vendasMantidas: 0, desfechosDesconhecidos: 0, erros: 0 };
+  }
+
+  const ctxCache = new Map<string, MercadoLivreAuthContext | null>();
+  let verificadas = 0;
+  let entregasCarimbadas = 0;
+  let vendasMantidas = 0;
+  let desfechosDesconhecidos = 0;
+  let erros = 0;
+
+  for (const row of alvo) {
+    const sellerId = row.seller_id as string;
+    try {
+      let ctx = ctxCache.get(sellerId);
+      if (ctx === undefined) {
+        ctx = await getValidMercadoLivreAccessToken(sellerId);
+        ctxCache.set(sellerId, ctx);
+      }
+      if (!ctx) continue;
+
+      verificadas++;
+      const claim = await mlBuscarReclamacaoDetalheBruto(String(row.ml_claim_id), ctx);
+      if (!claim || claim.status !== "closed") continue;
+      const resolution = (claim.resolution ?? null) as { reason?: string | null } | null;
+      const motivo = resolution?.reason ?? null;
+
+      if (motivo === "item_returned") {
+        const { data: marcado } = await supabaseAdmin
+          .rpc("fn_devolucao_marcar_entrega_confirmada_ml", { p_ledger_id: row.ledger_id })
+          .single();
+        const resultado = marcado as { ok: boolean; ja_confirmada: boolean } | null;
+        if (!resultado?.ok || resultado.ja_confirmada) continue;
+        entregasCarimbadas++;
+        if (row.fornecedor_id) {
+          await notifyFornecedorEntregaDevolucaoConfirmada({
+            org_id: row.org_id as string,
+            fornecedor_id: row.fornecedor_id as string,
+            ledger_id: row.ledger_id as string,
+            prazoHoras: PRAZO_CONFIRMACAO_HORAS,
+          });
+        }
+      } else if (motivo === "return_expired" || motivo === "coverage_decision") {
+        const { data: liberado } = await supabaseAdmin
+          .rpc("fn_devolucao_venda_mantida_liberar", { p_ledger_id: row.ledger_id, p_motivo: motivo })
+          .single();
+        const resultado = liberado as { ok: boolean; motivo: string | null } | null;
+        if (!resultado?.ok) continue;
+        vendasMantidas++;
+        if (row.pedido_id) {
+          await supabaseAdmin.from("pedido_eventos").insert({
+            org_id: row.org_id as string,
+            pedido_id: row.pedido_id as string,
+            tipo: "devolucao_encerrada_venda_mantida",
+            origem: "sistema",
+            descricao: `Claim ${row.ml_claim_id} fechado no ML sem retorno físico (${motivo}) — venda mantida, valor voltou pro fluxo normal do fornecedor.`,
+          });
+        }
+      } else {
+        desfechosDesconhecidos++;
+        console.warn(
+          `[claims-fechados-devolucao] claim ${row.ml_claim_id} fechado com motivo não mapeado "${motivo}" — linha segue travada pra análise humana.`
+        );
+      }
+    } catch (e) {
+      erros++;
+      console.error(`[claims-fechados-devolucao] erro na claim ${row.ml_claim_id} (seller ${sellerId}):`, e);
+    }
+  }
+
+  return { verificadas, entregasCarimbadas, vendasMantidas, desfechosDesconhecidos, erros };
 }

@@ -3227,6 +3227,35 @@ própria `fn_devolucao_liberar_automatico` (mesma RPC que o cron usaria) + notif
 seller/fornecedor inserida à mão pra essa leva específica, já que o cron nunca tinha rodado
 pra mandar isso sozinho. Dali em diante o cron cuida sozinho, de hora em hora.
 
+## Devolução "zumbi" — claim fechado no ML sem retorno físico (achado e corrigido 2026-12-09)
+
+**Buraco achado**: a cadeia detecta a devolução abrindo (passos 1-2 da varredura) e escuta a
+chegada física da peça (passo 3 → carimbo que destrava as 72h), mas **ninguém escutava o
+DESFECHO do claim** quando o ML o fechava sem esse sinal chegar. Auditoria real: 19 de 24
+linhas EM_DEVOLUCAO "sem confirmação" tinham claim JÁ FECHADO no ML há até 3 semanas
+(R$ 667,50 presos, sellers Coimbra/Felipão, fornecedor DJULIOS): 17 `item_returned` que o
+passo 3 nunca confirmou, 1 `coverage_decision` (ML reembolsou o comprador do próprio bolso,
+peça ficou com ele — retorno físico nunca vai existir) e 1 `return_expired` (cliente nunca
+postou, prazo venceu, venda mantida).
+
+**Correção — passo 4 da varredura** (`processarClaimsFechadosDevolucao` em
+`mlDevolucaoDeteccao.ts`, chamado por `/api/cron/ml-devolucao-varredura`, mesmo cron de 6h):
+pra toda linha EM_DEVOLUCAO sem carimbo de chegada e sem contestação do fornecedor, consulta
+o claim; se `closed`: `item_returned` → carimba a chegada AGORA via
+`fn_devolucao_marcar_entrega_confirmada_ml` + notifica o fornecedor com o prazo (as 72h
+normais correm a partir daí); `return_expired`/`coverage_decision` → RPC nova
+`fn_devolucao_venda_mantida_liberar(p_ledger_id, p_motivo)`
+(`web/scripts/add-rpc-devolucao-venda-mantida-liberar.sql`): linha volta pra
+AGUARDANDO_REPASSE com `ciclo_repasse = fn_ciclo_repasse(now())` (fornecedor recebe no
+próximo ciclo — venda mantida, ninguém da cadeia perdeu), `pedidos.status
+em_devolucao → aguardando_repasse`, e evento `devolucao_encerrada_venda_mantida` em
+`pedido_eventos`. Motivo de fechamento fora da allowlist → só loga e deixa travado pra
+análise humana. RPC `SECURITY DEFINER` + `SET search_path = public`, `REVOKE ALL FROM
+PUBLIC/anon/authenticated`, `GRANT EXECUTE TO service_role` (regra 9 — chamada só pela
+varredura via `supabaseAdmin`). Acesso por PK e os selects do TS repetem os índices já
+usados pelos passos existentes (mesmas queries de `verificarEntregasFisicasDevolucao`).
+Regras de negócio aprovadas pelo Sr Stark em 2026-12-09.
+
 **Lição**: script com múltiplas partes (RPC + trava + cron) pode ser aplicado pela metade sem
 erro aparente — a RPC funcionando isoladamente não garante que o cron que a aciona existe de
 verdade. Vale conferir `cron.job` depois de aplicar qualquer script que termine em
