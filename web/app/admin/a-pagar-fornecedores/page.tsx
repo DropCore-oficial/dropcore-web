@@ -23,7 +23,42 @@ type Item = {
   valor_bruto_fornecedor?: number;
   valor_fulfillment_dropcore?: number;
   status: string;
+  chave_pix?: string | null;
+  nome_banco?: string | null;
+  nome_no_banco?: string | null;
 };
+
+/** Chave PIX + banco/titular com botão copiar — só em repasse ainda não pago (é o dado
+ * que o admin precisa na hora de pagar, sem sair da fila). */
+function PixDoFornecedor({ item }: { item: Item }) {
+  const [copiado, setCopiado] = useState(false);
+  if (!item.chave_pix) {
+    return <span className="block text-[11px]" style={{ color: "var(--muted)" }}>PIX não cadastrado</span>;
+  }
+  return (
+    <span className="block mt-0.5">
+      <span className="inline-flex items-center gap-1.5 flex-wrap">
+        <span className="text-[11px] font-mono" style={{ color: "var(--muted)" }}>{item.chave_pix}</span>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard.writeText(item.chave_pix ?? "");
+            setCopiado(true);
+            setTimeout(() => setCopiado(false), 2000);
+          }}
+          className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+        >
+          {copiado ? "Copiado ✓" : "Copiar PIX"}
+        </button>
+      </span>
+      {(item.nome_banco || item.nome_no_banco) && (
+        <span className="block text-[11px] mt-0.5" style={{ color: "var(--muted)" }}>
+          {[item.nome_banco, item.nome_no_banco].filter(Boolean).join(" · ")}
+        </span>
+      )}
+    </span>
+  );
+}
 
 type CicloResumo = {
   ciclo_repasse: string;
@@ -262,7 +297,10 @@ export default function APagarFornecedoresPage() {
               <tbody>
                 {items.map((r) => (
                   <tr key={r.id} style={{ borderBottom: "1px solid var(--card-border)" }}>
-                    <td style={{ padding: "10px 8px" }}>{r.fornecedor_nome}</td>
+                    <td style={{ padding: "10px 8px" }}>
+                      {r.fornecedor_nome}
+                      {(r.status === "pendente" || r.status === "liberado") && <PixDoFornecedor item={r} />}
+                    </td>
                     <td style={{ padding: "10px 8px" }}>{formatDate(r.ciclo_repasse)}</td>
                     <td style={{ padding: "10px 8px", textAlign: "right" }}>
                       {formatMoney(r.valor_total)}
@@ -327,6 +365,11 @@ export default function APagarFornecedoresPage() {
                   <span>Ciclo {formatDate(r.ciclo_repasse)}</span>
                   <span>{r.status === "pago" ? "Pago" : r.status}</span>
                 </div>
+                {(r.status === "pendente" || r.status === "liberado") && (
+                  <div className="mt-1.5">
+                    <PixDoFornecedor item={r} />
+                  </div>
+                )}
                 {(r.status === "pendente" || r.status === "liberado") && (
                   <button
                     type="button"

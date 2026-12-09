@@ -52,13 +52,21 @@ export async function GET(req: Request) {
     const fornecedorIds = [...new Set(list.map((r) => r.fornecedor_id).filter(Boolean))] as string[];
 
     const fornMap: Record<string, string> = {};
+    // Dados de pagamento pro admin pagar sem sair da fila (achado 2026-12-08: a chave PIX
+    // do fornecedor não aparecia em NENHUMA tela do admin). Tela é admin-only.
+    const pixMap: Record<string, { chave_pix: string | null; nome_banco: string | null; nome_no_banco: string | null }> = {};
     if (fornecedorIds.length > 0) {
       const { data: fornRows } = await supabaseAdmin
         .from("fornecedores")
-        .select("id, nome")
+        .select("id, nome, chave_pix, nome_banco, nome_no_banco")
         .in("id", fornecedorIds);
       for (const f of fornRows ?? []) {
         fornMap[f.id] = f.nome ?? "—";
+        pixMap[f.id] = {
+          chave_pix: f.chave_pix ?? null,
+          nome_banco: f.nome_banco ?? null,
+          nome_no_banco: f.nome_no_banco ?? null,
+        };
       }
     }
 
@@ -72,6 +80,9 @@ export async function GET(req: Request) {
       valor_fulfillment_dropcore: Number(r.valor_fulfillment_dropcore ?? 0),
       status: r.status,
       atualizado_em: r.atualizado_em,
+      chave_pix: pixMap[r.fornecedor_id]?.chave_pix ?? null,
+      nome_banco: pixMap[r.fornecedor_id]?.nome_banco ?? null,
+      nome_no_banco: pixMap[r.fornecedor_id]?.nome_no_banco ?? null,
     }));
 
     // Receita DropCore por ciclo (informativo — não é um valor a pagar ao fornecedor).
