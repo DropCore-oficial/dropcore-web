@@ -10,6 +10,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export const CRONS_ESPERADOS = [
   "dropcore-alertas-envio-falhas",
   "dropcore-auditoria-financeira",
+  "dropcore-relatorio-diario-sellers",
+  "dropcore-relatorio-semanal-sellers",
   "dropcore-cleanup-net-http-response",
   "dropcore-creditos-expiracao",
   "dropcore-estoque-reserva-expira",

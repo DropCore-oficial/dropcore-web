@@ -4357,3 +4357,34 @@ agrupado) se alguma conta não fechar. Só leitura + aviso — nunca corrige soz
   `notificationContextFilter.ts`; dedup 24h; some quando o problema é resolvido — padrão
   `cron_saude`) + WhatsApp `dropcore_alerta` com trava 1x/dia por admin. Tudo limpo =
   silêncio (canário de canal é o placar diário de saúde, não este robô).
+
+## Relatórios de venda/devolução pros sellers — diário + semanal (2026-12-14)
+
+Formato aprovado pelo Sr Stark em prévia visual. Decisões dele: diário SÓ em dia com
+movimento (silêncio em dia zerado); canais do diário = e-mail rico + sino + WhatsApp de
+1 linha; semanal = e-mail rico completo pro seller + consolidado da operação pros admins
+(sempre sai, mesmo zerado). Critério de "venda" = o mesmo do dashboard (status fora de
+cancelado/erro_saldo/pendente_estoque/bloqueado, e_teste=false). Janelas em BRT
+resolvidas no TS (janelaOntemBrt/janelasSemanaPassadaBrt em relatorioSellersShared.ts).
+
+- **RPCs** (`add-relatorios-sellers-rpcs.sql`, service_role only, jsonb pronto — regra 4):
+  `fn_seller_relatorio_diario(org, seller, inicio, fim)`;
+  `fn_seller_relatorio_semanal(org, seller, inicio, fim, prev_inicio, prev_fim)`;
+  `fn_org_relatorio_semanal_admin(org, inicio, fim, prev_inicio, prev_fim)`.
+  Devoluções: novas = em_devolucao_desde na janela; concluídas = linha DEVOLUCAO
+  (valor>0) criada na janela; mantidas = referencia ILIKE '%venda mantida%' atualizada na
+  janela. NF pendente = mesmo critério de notifySellerNotaFiscalPendente
+  (invoice_pending). Créditos a expirar = seller_credit_lots ativo/valor_restante>0/
+  expira_em ≤ 30d.
+- **Crons** `dropcore-relatorio-diario-sellers` (10:40 UTC diário) e
+  `dropcore-relatorio-semanal-sellers` (10:40 UTC segunda) → rotas
+  `/api/cron/relatorio-{diario,semanal}-sellers` → `relatorioSellersDiario.ts` /
+  `relatorioSellersSemanal.ts`. Ambos em CRONS_ESPERADOS do cron-healthcheck.
+- **Sino**: tipo `relatorio_diario_seller` (contexto seller). Trava 1x/dia pros 3 canais
+  via dedup na notifications (retry manual não duplica).
+- **Insight do semanal (💡)**: regra fixa, sem IA — ≥2 devoluções do mesmo produto na
+  semana → sugerir conferir tabela de medidas; senão taxa de devolução subiu >2pt → aviso.
+- **WhatsApp diário**: template `dropcore_resumo_diario` (UTILITY, 2 variáveis, sem
+  quebra de linha) — flag `WHATSAPP_RELATORIO_DIARIO_HABILITADO=false` em
+  relatorioSellersDiario.ts até a Meta aprovar (evita falha diária disparando o alerta
+  horário de falhas à toa); aprovou → flip + deploy.
