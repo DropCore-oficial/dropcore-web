@@ -4295,3 +4295,37 @@ dos demais ~28 `lib/notify*.ts` (decidir quem recebe o quê), OTP de login por W
   (3 vars, sem linha extra); sai como mensagem própria via `dropcore_alerta` (~R$1,20/mês).
 - Tipos novos em `whatsapp_mensagens.tipo`: `envio_falhas_alerta`, `saude_diaria`; em
   `email_logs.tipo`: `credito_expira_30d`/`_7d`/`credito_expirado`, `generico` (default).
+
+## Correção: devolução pré-repasse estornava o seller EM DOBRO (2026-12-14)
+
+Auditoria pedida pelo Sr Stark ("suspeito que estamos devolvendo o saldo errado")
+confirmou: os 3 caminhos de liberação de devolução (`fn_devolucao_fornecedor_confirmar`,
+`fn_devolucao_liberar_automatico` e o PATCH manual `/api/org/financial/ledger/[id]`)
+marcam a linha original BLOQUEIO/VENDA como `DEVOLVIDO` **e** inserem linha tipo
+`DEVOLUCAO` (+valor_total). Como `fn_seller_saldo_from_ledger` não subtraía linha
+`DEVOLVIDO` de nada, virar `DEVOLVIDO` já devolvia o valor sozinho e a linha `DEVOLUCAO`
+somava de novo → seller recebia 2x. O padrão da linha extra veio do pós-repasse (onde a
+fonte fica `PAGO` e continua subtraindo — lá o crédito é o único estorno, correto).
+
+- **Impacto medido**: 68 devoluções (11/11→14/12), R$ 2.615,80 a mais — Coimbra
+  R$ 1.689,05, Felipão R$ 657,25, Vinz R$ 269,50. Nenhum tinha sacado o excedente.
+- **Fix** (`fix-saldo-devolucao-estorno-dobro.sql`, aplicado em produção 2026-12-14):
+  `fn_seller_saldo_from_ledger` passa a contar `DEVOLVIDO` como saída (balde junto com
+  `PAGO`) — cada par "fonte DEVOLVIDO (−V) + linha DEVOLUCAO (+V)" vira estorno único.
+  Retroativo: os 68 casos se corrigiram sozinhos (conferido 68↔68, cada fonte com
+  exatamente 1 par). Script também re-sincroniza `sellers.saldo_atual/saldo_bloqueado/
+  saldo_bloqueado_devolucao` (a trigger `fn_sync_seller_saldo_from_ledger` só dispara em
+  escrita no ledger). Nenhum escritor mudou; zero deploy de código.
+- **Regra daqui pra frente**: linha BLOQUEIO/VENDA que virar `DEVOLVIDO` TEM que ter a
+  linha `DEVOLUCAO` par (todos os caminhos atuais criam) — status `DEVOLVIDO` sem par
+  agora significa seller perdendo o estorno.
+- **Auditado e OK (não mudou)**: `fn_org_dashboard_pro_30d`/`orgDashboardProLegacy.ts`
+  (semântica própria), `fn_org_repasse_futuros_preview`, extrato `/api/seller/me`,
+  fluxo de troca (`fn_troca_pendente_fornecedor_confirmar`: fonte `PAGO` + débito do
+  fornecedor + pedido de reposição cobrado = consistente), pós-repasse DJULIOS (36/36
+  devoluções reais com débito; 2 "sem débito" eram reversões propositais do Athos 07/12
+  com estorno R$ 0), 67 liberações automáticas todas com entrega física confirmada
+  pelo ML.
+- **Pendências separadas**: 2 devoluções Vinz detectadas 10/11 com ledger `PAGO` nunca
+  processadas no pós-repasse (claims ML 5605671551/5608503169) — conferir desfecho no ML;
+  se devolvidas de verdade, Vinz tem R$ 77 a receber e DJULIOS R$ 70 a debitar.
