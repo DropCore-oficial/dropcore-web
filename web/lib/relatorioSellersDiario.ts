@@ -49,7 +49,13 @@ function pill(texto: string, tom: "ok" | "warn" | "dev"): string {
 export function montarEmailDiario(r: RelatorioDiario, rotuloDia: string): { subject: string; bodyHtml: string } {
   const nome = primeiroNome(r.saldo?.nome ?? "Seller");
   const ticket = r.vendas.qtd > 0 ? r.vendas.total / r.vendas.qtd : 0;
-  const subject = `Seu dia na DropCore — ${rotuloDia}: ${r.vendas.qtd} venda${r.vendas.qtd === 1 ? "" : "s"}, ${BRL.format(r.vendas.total)}`;
+  // Dia só de devolução (achado no 1º disparo real, Coimbra 14/12): assunto "0 vendas,
+  // R$ 0,00" fica feio — quando não vendeu, o assunto destaca o que de fato aconteceu.
+  const totalDev = (r.devolucoes_novas?.length ?? 0) + (r.devolucoes_concluidas?.length ?? 0);
+  const subject =
+    r.vendas.qtd > 0
+      ? `Seu dia na DropCore — ${rotuloDia}: ${r.vendas.qtd} venda${r.vendas.qtd === 1 ? "" : "s"}, ${BRL.format(r.vendas.total)}`
+      : `Seu dia na DropCore — ${rotuloDia}: ${totalDev === 1 ? "1 devolução movimentada" : `${totalDev} devoluções movimentadas`}`;
 
   let html = `<h1 style="font-size:17px;font-weight:600;margin:0 0 2px;color:#111827;">Oi, ${escapeHtml(nome)}! Seu resumo de ontem 👇</h1>`;
   html += `<p style="font-size:12.5px;color:#6b7280;margin:0 0 18px;">${escapeHtml(rotuloDia)}</p>`;
@@ -188,9 +194,9 @@ export async function relatorioDiarioSellersOrg(orgId: string): Promise<{ enviad
 export function montarResumoCurto(r: RelatorioDiario): string {
   const partes = [`${r.vendas.qtd} venda${r.vendas.qtd === 1 ? "" : "s"} · ${BRL.format(Number(r.vendas.total))}`];
   const novas = r.devolucoes_novas?.length ?? 0;
-  if (novas > 0) partes.push(`${novas} devolução${novas === 1 ? "" : "s"} nova${novas === 1 ? "" : "s"}`);
+  if (novas > 0) partes.push(novas === 1 ? "1 devolução nova" : `${novas} devoluções novas`);
   const concluidas = r.devolucoes_concluidas?.length ?? 0;
-  if (concluidas > 0) partes.push(`${concluidas} devolução${concluidas === 1 ? "" : "s"} concluída${concluidas === 1 ? "" : "s"}`);
+  if (concluidas > 0) partes.push(concluidas === 1 ? "1 devolução concluída" : `${concluidas} devoluções concluídas`);
   if (r.saldo) partes.push(`saldo disponível ${BRL.format(Number(r.saldo.disponivel))}`);
   return partes.join(" · ");
 }

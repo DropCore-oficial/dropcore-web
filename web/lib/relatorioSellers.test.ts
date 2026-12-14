@@ -55,6 +55,36 @@ describe("relatório diário", () => {
     expect(resumo).not.toContain("concluída");
   });
 
+  it("plural de devolução é 'devoluções', nunca 'devoluçãos' (bug real do 1º disparo 14/12)", () => {
+    const resumo = montarResumoCurto({
+      ...DIARIO_BASE,
+      vendas: { qtd: 0, total: 0 },
+      devolucoes_novas: [],
+      devolucoes_concluidas: [
+        { numero: "a", valor: 38.5 },
+        { numero: "b", valor: 38.5 },
+      ],
+    });
+    expect(resumo).toContain("2 devoluções concluídas");
+    expect(resumo).not.toContain("devoluçãos");
+  });
+
+  it("dia só de devolução: assunto destaca devoluções, não '0 vendas, R$ 0,00'", () => {
+    const { subject } = montarEmailDiario(
+      {
+        ...DIARIO_BASE,
+        vendas: { qtd: 0, total: 0 },
+        devolucoes_novas: [],
+        devolucoes_concluidas: [
+          { numero: "a", valor: 38.5 },
+          { numero: "b", valor: 38.5 },
+        ],
+      },
+      "dom 13/12"
+    );
+    expect(subject).toBe("Seu dia na DropCore — dom 13/12: 2 devoluções movimentadas");
+  });
+
   it("assunto do e-mail entrega o número; corpo tem seções e pendência de NF", () => {
     const { subject, bodyHtml } = montarEmailDiario(DIARIO_BASE, "sáb 13/12");
     expect(subject).toBe(`Seu dia na DropCore — sáb 13/12: 7 vendas, ${BRL.format(412.3)}`);
