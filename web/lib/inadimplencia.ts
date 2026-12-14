@@ -5,12 +5,15 @@
  * exceto quem ainda está em teste grátis do portal (trial_valido_ate > agora):
  * nesse caso não há cobrança efetiva — não marca inadimplente nem bloqueia pedidos.
  *
- * Decisão 2026-12-02: não existe mais cancelamento automático de mensalidade de quem está
- * em trial. A única linha que `gerarMensalidadesParaOrgCiclo` (lib/gerarMensalidadesCicloOrg.ts)
- * cria durante um trial ativo é intencional — nasce com vencimento = data exata do fim do
- * teste, no mês em que o teste termina — e não deve ser cancelada; ela só vira `inadimplente`
- * de verdade depois que o trial realmente acabar e o vencimento passar, via `marcarInadimplentes`
- * abaixo (que já exclui quem ainda está em trial ativo).
+ * Decisão 2026-12-02: a única linha que `gerarMensalidadesParaOrgCiclo`
+ * (lib/gerarMensalidadesCicloOrg.ts) cria durante um trial ativo é intencional — nasce com
+ * vencimento = data exata do fim do teste, no mês em que o teste termina — e não deve ser
+ * cancelada; ela só vira `inadimplente` de verdade depois que o trial realmente acabar e o
+ * vencimento passar, via `marcarInadimplentes` abaixo (que já exclui quem ainda está em
+ * trial ativo). Complemento 2026-12-14 (incidente Smooth Modas): mensalidade com vencimento
+ * ESTRITAMENTE ANTES do fim do teste (gerada antes do trial ser concedido) é cancelada por
+ * lib/cancelarMensalidadesCobertasPorTrial.ts — na concessão e na varredura do cron das 8h,
+ * que roda antes deste marcarInadimplentes. O `<` estrito preserva a linha intencional acima.
  */
 
 import { isPortalTrialAtivo } from "@/lib/portalTrial";

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { orgErrorHttpStatus, requireMePermission } from "@/lib/apiOrgAuth";
 import { trialValidoAteSomarDias } from "@/lib/portalTrial";
+import { cancelarMensalidadesCobertasPorTrial } from "@/lib/cancelarMensalidadesCobertasPorTrial";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
 export const runtime = "nodejs";
@@ -83,7 +84,16 @@ export async function POST(req: Request) {
       .eq("id", entidade_id)
       .eq("org_id", org_id);
     if (upErr) return NextResponse.json({ error: upErr.message }, { status: 500 });
-    return NextResponse.json({ ok: true, trial_valido_ate });
+    // Incidente Smooth Modas 2026-12-10: mensalidade já gerada antes do trial ficava órfã
+    // e seguia cobrando. Cancela na hora toda cobrança coberta pelo teste; o painel mostra
+    // quantas caíram pro admin saber que não ficou dívida pra trás.
+    const mensalidades_canceladas = await cancelarMensalidadesCobertasPorTrial(
+      supabaseAdmin,
+      tipo as "seller" | "fornecedor",
+      entidade_id,
+      trial_valido_ate,
+    );
+    return NextResponse.json({ ok: true, trial_valido_ate, mensalidades_canceladas });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : "Erro";
     return NextResponse.json({ error: msg }, { status: orgErrorHttpStatus(e) });

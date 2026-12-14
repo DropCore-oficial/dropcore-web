@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { gerarMensalidadesParaOrgCiclo } from "@/lib/gerarMensalidadesCicloOrg";
+import { cancelarMensalidadesCobertasPorTrialOrg } from "@/lib/cancelarMensalidadesCobertasPorTrial";
 import { contarInadimplentes, marcarInadimplentes } from "@/lib/inadimplencia";
 import { syncInadimplentesOrgAdminNotifications } from "@/lib/inadimplenciaOrgNotifications";
 import { enviarEmailsMensalidadeVencida, enviarEmailsMensalidadeVencendo } from "@/lib/mensalidadeVencimentoEmail";
@@ -61,12 +62,16 @@ export async function GET(req: Request) {
 
   const ciclo = cicloMesAtualSaoPaulo();
   const orgIds = await distinctOrgIds();
-  const detalhes: { org_id: string; ok: boolean; geradas?: number; error?: string }[] = [];
+  const detalhes: { org_id: string; ok: boolean; geradas?: number; trial_canceladas?: number; error?: string }[] = [];
 
   for (const org_id of orgIds) {
     try {
       await expirarConvitesNaoAceitos(supabaseAdmin, org_id);
       await syncConvitesExpirandoOrgAdminNotifications(supabaseAdmin, org_id);
+      // Rede de segurança do trial (plano 2026-12-10): ANTES de marcar inadimplente e de
+      // qualquer lembrete/cobrança (e-mail e WhatsApp abaixo), cancela mensalidade coberta
+      // por trial ativo que tenha escapado da camada da concessão — autocorrige em até 24h.
+      const trialCanceladas = await cancelarMensalidadesCobertasPorTrialOrg(supabaseAdmin, org_id);
       const marcados = await marcarInadimplentes(supabaseAdmin, org_id);
       if (marcados.length) await enviarEmailsMensalidadeVencida(marcados);
       await enviarEmailsMensalidadeVencendo(org_id);
@@ -79,9 +84,9 @@ export async function GET(req: Request) {
       await syncInadimplentesOrgAdminNotifications(supabaseAdmin, org_id, inad);
       const g = await gerarMensalidadesParaOrgCiclo(org_id, ciclo);
       if (g.ok) {
-        detalhes.push({ org_id, ok: true, geradas: g.geradas });
+        detalhes.push({ org_id, ok: true, geradas: g.geradas, ...(trialCanceladas > 0 ? { trial_canceladas: trialCanceladas } : {}) });
       } else {
-        detalhes.push({ org_id, ok: false, error: g.error });
+        detalhes.push({ org_id, ok: false, error: g.error, ...(trialCanceladas > 0 ? { trial_canceladas: trialCanceladas } : {}) });
       }
     } catch (e: unknown) {
       detalhes.push({

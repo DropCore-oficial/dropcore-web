@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { portalTrialEndIsoFromConviteDias } from "@/lib/portalTrial";
+import { cancelarMensalidadesCobertasPorTrial } from "@/lib/cancelarMensalidadesCobertasPorTrial";
 
 /**
  * Aplica `trial_valido_ate` na primeira ativação conforme dias do convite.
@@ -19,6 +20,7 @@ export async function applyPortalTrialFromInviteForSeller(
   const cur = (row as { trial_valido_ate?: string | null } | null)?.trial_valido_ate ?? null;
   if (!cur) {
     await sb.from("sellers").update({ trial_valido_ate: iso }).eq("id", sellerId);
+    await cancelarMensalidadesCobertasPorTrial(sb, "seller", sellerId, iso);
   }
 }
 
@@ -36,5 +38,6 @@ export async function applyPortalTrialFromInviteForFornecedor(
   const cur = (row as { trial_valido_ate?: string | null } | null)?.trial_valido_ate ?? null;
   if (!cur) {
     await sb.from("fornecedores").update({ trial_valido_ate: iso }).eq("id", fornecedorId);
+    await cancelarMensalidadesCobertasPorTrial(sb, "fornecedor", fornecedorId, iso);
   }
 }

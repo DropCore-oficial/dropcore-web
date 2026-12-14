@@ -382,7 +382,16 @@ export default function MensalidadesPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error || "Erro ao conceder teste.");
-      setSuccess("Teste grátis atualizado. O portal não bloqueia por mensalidade até a nova data.");
+      const canceladas = Number(data?.mensalidades_canceladas ?? 0);
+      setSuccess(
+        canceladas > 0
+          ? `Teste grátis atualizado. ${
+              canceladas === 1
+                ? "1 mensalidade em aberto coberta pelo teste foi cancelada"
+                : `${canceladas} mensalidades em aberto cobertas pelo teste foram canceladas`
+            } automaticamente — nenhuma cobrança antiga vai continuar lembrando/bloqueando.`
+          : "Teste grátis atualizado. O portal não bloqueia por mensalidade até a nova data."
+      );
       setTrialModal(false);
       load();
     } catch (e) {

@@ -54,6 +54,10 @@ export type GerarMensalidadesCicloResult =
  * existe mais: a única linha que nasce durante o trial agora é essa, intencional, e não deve
  * ser cancelada. `marcarInadimplentes`/`isInadimplente` (lib/inadimplencia.ts) já excluem quem
  * ainda está em trial ativo, então essa linha não vira "inadimplente" antes da hora.
+ * Cuidado (2026-12-14): `cancelarMensalidadesCobertasPorTrial` cancela linha com vencimento
+ * ESTRITAMENTE ANTES do fim do teste (caso Smooth Modas: cobrança gerada antes do trial ser
+ * concedido) — é de propósito que a linha intencional daqui (vencimento = fim exato do teste)
+ * fica fora, pelo `<` estrito. Não "corrigir" isso pra `<=`.
  */
 export async function gerarMensalidadesParaOrgCiclo(orgId: string, cicloYYYY_MM: string): Promise<GerarMensalidadesCicloResult> {
   const cicloStr = cicloYYYY_MM.trim().slice(0, 7);
