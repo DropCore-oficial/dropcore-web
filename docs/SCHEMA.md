@@ -4329,3 +4329,31 @@ fonte fica `PAGO` e continua subtraindo — lá o crédito é o único estorno, 
 - **Pendências separadas**: 2 devoluções Vinz detectadas 10/11 com ledger `PAGO` nunca
   processadas no pós-repasse (claims ML 5605671551/5608503169) — conferir desfecho no ML;
   se devolvidas de verdade, Vinz tem R$ 77 a receber e DJULIOS R$ 70 a debitar.
+
+## Robô auditor financeiro diário (2026-12-14)
+
+Nascido da auditoria do estorno em dobro (seção acima): o bug rodou 33 dias porque nada
+vigiava o financeiro. O robô recalcula invariantes 1x/dia (07:30 BRT) de forma
+INDEPENDENTE do código auditado e alerta admins (sino + WhatsApp `dropcore_alerta`,
+agrupado) se alguma conta não fechar. Só leitura + aviso — nunca corrige sozinho.
+
+- **RPC** `fn_auditoria_financeira_diaria(p_org_id)` (`add-auditoria-financeira-diaria.sql`,
+  `service_role` only) — 6 verificações, cada uma limitada a 10 amostras no retorno:
+  1. `saldo_divergente` — `sellers.saldo_atual` ≠ recálculo direto do ledger;
+  2. `devolvida_sem_par` — BLOQUEIO/VENDA `DEVOLVIDO` sem linha `DEVOLUCAO` par (pós-fix,
+     par ausente = seller perde estorno);
+  3. `estorno_orfao` — linha `DEVOLUCAO` com fonte inexistente ou fora de PAGO/DEVOLVIDO;
+  4. `devolucao_paga_sem_lancamento` — detecção com ledger PAGO sem débito/troca (só
+     `criado_em >= 2026-12-15`; anteriores decididas na mão);
+  5. `debito_esquecido` — débito pendente com ciclo vencido há 14+ dias;
+  6. `saldo_negativo_mascarado` — disponível bruto < 0 (o GREATEST da função oficial
+     esconde).
+  A fórmula do saldo é duplicada DE PROPÓSITO (reconciliação independente) — mudou
+  `fn_seller_saldo_from_ledger`, muda aqui no mesmo commit.
+- **Cron** `dropcore-auditoria-financeira` (pg_cron `30 10 * * *` UTC) →
+  `/api/cron/auditoria-financeira` → `web/lib/auditoriaFinanceiraDiaria.ts` (itera orgs).
+  Vigiado pelo cron-healthcheck (`CRONS_ESPERADOS` em `cronHealthCheck.ts`).
+- **Alertas**: sino tipo `auditoria_financeira_alerta` (contexto admin em
+  `notificationContextFilter.ts`; dedup 24h; some quando o problema é resolvido — padrão
+  `cron_saude`) + WhatsApp `dropcore_alerta` com trava 1x/dia por admin. Tudo limpo =
+  silêncio (canário de canal é o placar diário de saúde, não este robô).

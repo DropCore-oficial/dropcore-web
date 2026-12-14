@@ -29,6 +29,7 @@ export const NOTIFICATION_TIPOS_POR_CONTEXTO: Record<NotificationPortalContext, 
     "devolucao_contestada_fornecedor_admin",
     "etiqueta_ml_falha",
     "etiqueta_ml_esgotada",
+    "auditoria_financeira_alerta",
   ],
   seller: [
     "ml_sync_falha_recorrente_seller",
