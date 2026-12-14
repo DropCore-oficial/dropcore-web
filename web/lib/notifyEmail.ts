@@ -78,7 +78,7 @@ function renderEmailShellRico(bodyHtml: string): string {
   <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;">
     <div style="background:#000000;border-radius:14px 14px 0 0;padding:16px 24px;">
       <table role="presentation" style="border-collapse:collapse;"><tr>
-        <td style="vertical-align:middle;padding-right:10px;"><img src="https://www.dropcore.com.br/brand/dropcore-symbol-dark.png" alt="" width="32" height="32" style="display:block;border:0;" /></td>
+        <td style="vertical-align:middle;padding-right:10px;"><img src="https://www.dropcore.com.br/brand/dropcore-symbol-dark.png?v=2" alt="" width="32" height="32" style="display:block;border:0;" /></td>
         <td style="vertical-align:middle;font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-weight:700;font-size:21px;letter-spacing:-0.02em;line-height:1;"><span style="color:#ededed;">Drop</span><span style="color:#22C55E;">Core</span></td>
       </tr></table>
     </div>
