@@ -68,10 +68,19 @@ async function registrarEmailLog(params: {
  * `bodyHtml` deve usar `<table>`/inline style. O chamador é responsável por escapar
  * texto livre com `escapeHtml` antes de interpolar. */
 function renderEmailShellRico(bodyHtml: string): string {
+  // Header = símbolo (PNG — e-mail não renderiza SVG) + wordmark em TEXTO bold, mesmo DNA
+  // do DropCoreLogo.tsx do app (Inter 700, Drop #ededed + Core #22C55E). Trocou a imagem
+  // horizontal em 2026-12-14: o PNG tinha traço fino ("não está em negrito" — Sr Stark) e
+  // imagem some quando o Gmail bloqueia imagens; texto segura a marca sempre. alt do
+  // símbolo fica vazio DE PROPÓSITO — com imagem bloqueada, o wordmark ao lado já diz
+  // "DropCore" (alt preenchido duplicaria).
   return `<div style="background:#f3f4f6;padding:24px 12px;">
   <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;">
-    <div style="background:#000000;border-radius:14px 14px 0 0;padding:18px 24px;">
-      <img src="https://www.dropcore.com.br/brand/dropcore-logo-horizontal-dark.png" alt="DropCore" height="30" style="display:block;height:30px;width:auto;border:0;" />
+    <div style="background:#000000;border-radius:14px 14px 0 0;padding:16px 24px;">
+      <table role="presentation" style="border-collapse:collapse;"><tr>
+        <td style="vertical-align:middle;padding-right:10px;"><img src="https://www.dropcore.com.br/brand/dropcore-symbol-dark.png" alt="" width="32" height="32" style="display:block;border:0;" /></td>
+        <td style="vertical-align:middle;font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-weight:700;font-size:21px;letter-spacing:-0.02em;line-height:1;"><span style="color:#ededed;">Drop</span><span style="color:#22C55E;">Core</span></td>
+      </tr></table>
     </div>
     <div style="background:#ffffff;border-radius:0 0 14px 14px;padding:24px;color:#111827;">
       ${bodyHtml}
