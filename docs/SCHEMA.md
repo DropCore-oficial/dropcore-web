@@ -4388,3 +4388,32 @@ resolvidas no TS (janelaOntemBrt/janelasSemanaPassadaBrt em relatorioSellersShar
   quebra de linha) — flag `WHATSAPP_RELATORIO_DIARIO_HABILITADO=false` em
   relatorioSellersDiario.ts até a Meta aprovar (evita falha diária disparando o alerta
   horário de falhas à toa); aprovou → flip + deploy.
+
+## Incidente WhatsApp 14-15/12 + blindagens (2026-12-15)
+
+**Incidente**: cartão MasterCard *5617 recusou cobrança de R$ 7,02 da Meta no domingo
+14/12 ~08:00 → conta do WhatsApp Business RESTRITA → TODA entrega `failed` por 2 dias
+(mensalidade, código devolução, alertas, repasse). Ninguém soube o motivo porque (a) o
+webhook descartava o array `errors` da Meta e (b) o alerta de falhas de envio ia SÓ pelo
+próprio WhatsApp caído. Diagnóstico via Business Manager no navegador; Sr Stark pagou o
+devedor (R$ 6,21) e o canal voltou na hora (mensagens saem como
+`held_for_quality_assessment` por um tempo pós-restrição, mas entregam).
+
+Blindagens aplicadas (commit desta seção):
+- `fn_whatsapp_mensagem_atualizar_status` ganhou `p_erro DEFAULT NULL`
+  (`add-erro-fn-whatsapp-mensagem-atualizar-status.sql`, DROP+CREATE — default mantém
+  compatível a chamada antiga); webhook (`/api/webhooks/whatsapp`) agora grava
+  "código — título (detalhe)" do primeiro erro do status (`formatarErroStatus`);
+  `delivered` posterior não apaga erro antigo (coalesce).
+- `whatsappAlertaEnvioFalhasAdmins` passou a mandar E-MAIL de reserva junto do WhatsApp
+  (tipo `envio_falhas_alerta` no email_logs) — aviso de canal quebrado não pode depender
+  do canal quebrado.
+- `WHATSAPP_RELATORIO_DIARIO_HABILITADO = true` — template `dropcore_resumo_diario`
+  APROVADO pela Meta (UTILITY) em 15/12; resumo de 1 linha entra no diário dos sellers.
+
+Descobertas de entregabilidade de e-mail (pendência aberta): Gmail classifica os e-mails
+em Promoções (caso real: repasse pago na caixa do DJULIOS). DNS atual: DKIM Resend ok,
+DMARC `p=none`, SEM SPF no domínio raiz; remetente `naoresponda@`. Plano combinado:
+SPF + DMARC quarantine, trocar remetente pra endereço respondível (PRECISA existir caixa/
+redirecionamento antes de trocar!), tirar emoji do assunto financeiro, dica de "adicionar
+aos contatos" no onboarding.

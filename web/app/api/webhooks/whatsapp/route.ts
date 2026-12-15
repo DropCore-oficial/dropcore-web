@@ -27,15 +27,34 @@ export async function GET(req: Request) {
   return NextResponse.json({ error: "Verificação falhou." }, { status: 403 });
 }
 
+type WhatsAppStatusErro = {
+  code?: number;
+  title?: string;
+  message?: string;
+  error_data?: { details?: string };
+};
+
 type WhatsAppStatusEntry = {
   entry?: {
     changes?: {
       value?: {
-        statuses?: { id?: string; status?: string }[];
+        statuses?: { id?: string; status?: string; errors?: WhatsAppStatusErro[] }[];
       };
     }[];
   }[];
 };
+
+/** "131042 — Business eligibility payment issue (detalhe...)" — incidente 14-15/12: o
+ * canal caiu 2 dias por cartão recusado e ninguém soube o motivo porque este array era
+ * descartado. */
+function formatarErroStatus(errors: WhatsAppStatusErro[] | undefined): string | null {
+  const e = errors?.[0];
+  if (!e) return null;
+  const partes = [e.code != null ? String(e.code) : null, e.title ?? e.message ?? null].filter(Boolean);
+  const detalhe = e.error_data?.details;
+  const texto = `${partes.join(" — ")}${detalhe ? ` (${detalhe})` : ""}`.trim();
+  return texto ? texto.slice(0, 500) : null;
+}
 
 export async function POST(req: Request) {
   try {
@@ -74,6 +93,7 @@ export async function POST(req: Request) {
       const { error } = await supabaseAdmin.rpc("fn_whatsapp_mensagem_atualizar_status", {
         p_wa_message_id: status.id,
         p_status: status.status,
+        p_erro: formatarErroStatus(status.errors),
       });
       if (error) console.error("[webhook whatsapp] falha ao atualizar status:", error.message);
     }

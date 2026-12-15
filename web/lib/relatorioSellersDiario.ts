@@ -3,9 +3,9 @@
  * resumo de ONTEM por e-mail rico + sino + WhatsApp de 1 linha. Decisões do Sr Stark
  * (2026-12-14, prévia aprovada): dia sem movimento = silêncio total (nenhum canal);
  * WhatsApp é só o toque no bolso, o detalhe vai no e-mail.
- * WhatsApp aguarda aprovação do template `dropcore_resumo_diario` na Meta —
- * WHATSAPP_RELATORIO_DIARIO_HABILITADO fica false até aprovar (senão o cron geraria
- * falha de envio todo dia e dispararia o alerta horário de falhas à toa).
+ * WhatsApp ligado em 2026-12-15 — template `dropcore_resumo_diario` APROVADO pela Meta
+ * (UTILITY). A flag existe pro caso de a Meta pausar o template no futuro: desligar aqui
+ * evita falha de envio diária disparando o alerta horário à toa.
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyUserEmailRico, escapeHtml } from "@/lib/notifyEmail";
@@ -21,7 +21,7 @@ import {
 } from "@/lib/relatorioSellersShared";
 
 const TIPO = "relatorio_diario_seller";
-const WHATSAPP_RELATORIO_DIARIO_HABILITADO = false;
+const WHATSAPP_RELATORIO_DIARIO_HABILITADO = true;
 
 type RelatorioDiario = {
   vendas: { qtd: number; total: number };

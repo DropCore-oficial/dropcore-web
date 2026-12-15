@@ -10,6 +10,7 @@
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyUserWhatsApp } from "@/lib/notifyUserWhatsApp";
+import { notifyUserEmail } from "@/lib/notifyEmail";
 
 const ADMIN_URL = "https://www.dropcore.com.br/admin";
 
@@ -76,6 +77,19 @@ export async function whatsappAlertaEnvioFalhasAdmins(): Promise<number> {
       bodyParams: [texto],
     });
     if (enviado) enviados += 1;
+
+    // E-mail de reserva SEMPRE junto — incidente 14-15/12: o canal WhatsApp inteiro caiu
+    // (cartão recusado na Meta) e este alerta, que avisaria da queda, ia SÓ pelo próprio
+    // canal caído. O aviso de canal quebrado não pode depender do canal quebrado.
+    await notifyUserEmail({
+      userId,
+      subject: "⚠️ DropCore: envios de aviso falhando",
+      titulo: "Envios de aviso falhando na última hora",
+      mensagem: texto,
+      ctaUrl: ADMIN_URL,
+      ctaLabel: "Abrir painel admin",
+      tipo: "envio_falhas_alerta",
+    });
   }
   return enviados;
 }
