@@ -4417,3 +4417,14 @@ DMARC `p=none`, SEM SPF no domínio raiz; remetente `naoresponda@`. Plano combin
 SPF + DMARC quarantine, trocar remetente pra endereço respondível (PRECISA existir caixa/
 redirecionamento antes de trocar!), tirar emoji do assunto financeiro, dica de "adicionar
 aos contatos" no onboarding.
+
+## Código de devolução diário — dias úteis e só com devolução a caminho (2026-12-15)
+
+`whatsappCodigoDevolucaoDiario` (cron 7:30 BRT) deixou de pedir a liberação do ML pra
+TODOS os sellers todo dia (decisão de 2026-12-07, da época em que não dava pra saber de
+quem chegaria devolução). Regras novas (decisão Sr Stark 2026-12-15): não roda
+sábado/domingo (CD não recebe; guarda no TS, cron.schedule continua diário) e só pinga
+seller com devolução A CAMINHO, enquanto em trânsito — 3 fontes: ledger EM_DEVOLUCAO sem
+em_devolucao_entrega_confirmada_ml_em (para sozinho no dia seguinte à chegada), troca
+pendente sem entrega confirmada, e pedidos em_devolucao/devolucao_sem_fornecedor
+(devolução sem linha de ledger). Testes em notifySellerCodigoDevolucaoDiario.test.ts.
