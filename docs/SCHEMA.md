@@ -4428,3 +4428,17 @@ seller com devolução A CAMINHO, enquanto em trânsito — 3 fontes: ledger EM_
 em_devolucao_entrega_confirmada_ml_em (para sozinho no dia seguinte à chegada), troca
 pendente sem entrega confirmada, e pedidos em_devolucao/devolucao_sem_fornecedor
 (devolução sem linha de ledger). Testes em notifySellerCodigoDevolucaoDiario.test.ts.
+
+## Retry de etiqueta ML — envio programado não é falha (2026-12-15)
+
+Falso positivo real 11-15/12: 8 pedidos (Noblesse, Felipão ×4, Vinz, Smooth, Coimbra) em
+"envio programado" do ML (`NOT_PRINTABLE_STATUS` / "status is pending" — a etiqueta só
+nasce na data que o ML define, tela do seller diz "poderá imprimir no dia X") geravam
+alerta "etiqueta não chegou" (admin+seller) e marteladas de 15 em 15 min na API
+(96 tentativas/dia/pedido → rate limit da Noblesse em 14/12). Era a lição da DJULIOS de
+2026-12-08 ("pending + data futura = programado, não incidente") nunca aplicada ao robô.
+Agora em `etiquetaMlRetry.ts`: `isEnvioProgramadoMl` (detecta NOT_PRINTABLE_STATUS no
+etiqueta_ml_ultimo_erro) suprime o alerta, e `deveAguardarProgramado` aplica backoff de
+6h (pula o pedido sem gastar chamada de API; summary ganhou `programados_aguardando`).
+Alerta e ritmo de 15 min continuam intactos pra erro de verdade. Testes em
+etiquetaMlRetry.test.ts (com o erro real de produção como fixture).

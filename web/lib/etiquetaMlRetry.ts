@@ -26,6 +26,31 @@ const MAX_TENTATIVAS_AUTO_RETRY = 1920;
 // (2026-12-07) O re-lembrete de 6h (HORAS_ENTRE_LEMBRETES) foi removido: alerta sai 1x
 // por pedido; a cobrança recorrente vive no resumo diário de WhatsApp dos admins.
 
+/** Backoff pra envio PROGRAMADO pelo ML (2026-12-15): etiqueta só nasce na data que o
+ * próprio ML decidir ("você poderá imprimir no dia X") — martelar a cada 15 min só gera
+ * rate limit (caso real Noblesse 14/12: 8 pedidos programados × 96 tentativas/dia). */
+const HORAS_BACKOFF_PROGRAMADO = 6;
+
+/** `NOT_PRINTABLE_STATUS` ("shipment status is pending") = envio programado/buffer do ML
+ * — a etiqueta ainda NÃO EXISTE por desenho, não é falha (lição DJULIOS 2026-12-08,
+ * aplicada ao robô só agora: até então isso gerava alerta falso de "etiqueta não chegou"
+ * — e-mails de 11-15/12 — e rate limit). */
+export function isEnvioProgramadoMl(erro: string | null | undefined): boolean {
+  return Boolean(erro?.includes("NOT_PRINTABLE_STATUS"));
+}
+
+/** Pedido programado só volta pra fila depois do backoff — decide ANTES de chamar a API. */
+export function deveAguardarProgramado(
+  ultimoErro: string | null | undefined,
+  ultimaTentativaIso: string | null | undefined,
+  agoraMs: number = Date.now()
+): boolean {
+  if (!isEnvioProgramadoMl(ultimoErro) || !ultimaTentativaIso) return false;
+  const ultimaMs = new Date(ultimaTentativaIso).getTime();
+  if (Number.isNaN(ultimaMs)) return false;
+  return agoraMs - ultimaMs < HORAS_BACKOFF_PROGRAMADO * 3_600_000;
+}
+
 export type EtiquetaMlRetrySummary = {
   avaliados: number;
   obtidas: number;
@@ -34,6 +59,8 @@ export type EtiquetaMlRetrySummary = {
   esgotados: number;
   falhas: number;
   cancelados_ml: number;
+  /** Envios programados pelo ML aguardando o backoff de 6h — pulados sem chamada à API. */
+  programados_aguardando: number;
 };
 
 type PedidoPendenteEtiquetaMl = {
@@ -45,6 +72,8 @@ type PedidoPendenteEtiquetaMl = {
   criado_em: string;
   etiqueta_tentativas: number | null;
   etiqueta_alerta_enviado_em: string | null;
+  etiqueta_ultima_tentativa_em: string | null;
+  etiqueta_ml_ultimo_erro: string | null;
 };
 
 /**
@@ -58,7 +87,7 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
   const { data: rows, error } = await supabaseAdmin
     .from("pedidos")
     .select(
-      "id, org_id, seller_id, referencia_externa, marketplace_numero, criado_em, etiqueta_tentativas, etiqueta_alerta_enviado_em"
+      "id, org_id, seller_id, referencia_externa, marketplace_numero, criado_em, etiqueta_tentativas, etiqueta_alerta_enviado_em, etiqueta_ultima_tentativa_em, etiqueta_ml_ultimo_erro"
     )
     .eq("status", "enviado")
     .eq("canal_venda", "mercado_livre")
@@ -73,7 +102,16 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
 
   if (error) {
     console.error("[etiquetaMlRetry] listar:", error.message);
-    return { avaliados: 0, obtidas: 0, pendentes: 0, alertas_enviados: 0, esgotados: 0, falhas: 0, cancelados_ml: 0 };
+    return {
+      avaliados: 0,
+      obtidas: 0,
+      pendentes: 0,
+      alertas_enviados: 0,
+      esgotados: 0,
+      falhas: 0,
+      cancelados_ml: 0,
+      programados_aguardando: 0,
+    };
   }
 
   const pedidos = (rows ?? []).filter((p): p is PedidoPendenteEtiquetaMl & { marketplace_numero: string } =>
@@ -85,12 +123,19 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
   let esgotados = 0;
   let falhas = 0;
   let canceladosMl = 0;
+  let programadosAguardando = 0;
 
   /** Token é por seller — cacheia dentro da rodada pra não pedir de novo a cada pedido do
    * mesmo seller. */
   const tokensPorSeller = new Map<string, Awaited<ReturnType<typeof getValidMercadoLivreAccessToken>>>();
 
   await mapWithConcurrency(pedidos, RETRY_CONCURRENCY, async (pedido) => {
+    // Envio programado pelo ML dentro do backoff: pula sem gastar chamada de API.
+    if (deveAguardarProgramado(pedido.etiqueta_ml_ultimo_erro, pedido.etiqueta_ultima_tentativa_em)) {
+      programadosAguardando += 1;
+      return;
+    }
+
     let ctx = tokensPorSeller.get(pedido.seller_id);
     if (ctx === undefined) {
       ctx = await getValidMercadoLivreAccessToken(pedido.seller_id);
@@ -160,8 +205,12 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
     // deixar esquecer" migrou pro resumo diário de WhatsApp dos admins
     // (notifyAdminsPedidosTravadosResumo) + aba do painel com contador.
     const jaAlertou = Boolean(pedido.etiqueta_alerta_enviado_em);
+    // Programado pelo ML não é problema — nunca alerta (a etiqueta ainda não existe por
+    // desenho; o alerta "etiqueta não chegou" fica só pros erros de verdade).
+    const programado = isEnvioProgramadoMl(erroEtiqueta);
     const deveAlertar =
       !jaAlertou &&
+      !programado &&
       (novasTentativas >= MAX_TENTATIVAS_ANTES_ALERTA ||
         (criadoHaMuito && novasTentativas >= MIN_TENTATIVAS_PARA_ALERTA_POR_IDADE));
     const agora = new Date().toISOString();
@@ -214,5 +263,6 @@ export async function runEtiquetaMlRetry(): Promise<EtiquetaMlRetrySummary> {
     esgotados,
     falhas,
     cancelados_ml: canceladosMl,
+    programados_aguardando: programadosAguardando,
   };
 }
