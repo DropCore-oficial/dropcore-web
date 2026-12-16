@@ -8,6 +8,7 @@ import {
 } from "@/lib/skuGrupoEstoqueCalculo";
 import { loadSkusGrupoFornecedor } from "@/lib/skuGrupoLoad";
 import { syncMercadoLivreEstoqueSkusSeller } from "@/lib/sellerMercadoLivreSyncEstoque";
+import { syncTiktokShopEstoqueSkusSeller } from "@/lib/tiktokShopSyncEstoque";
 import { pushEstoqueToFornecedorMercadoLivre } from "@/lib/fornecedorMercadoLivreSyncEstoquePush";
 
 function skuGrupoRowMinimo(sku: string, estoqueAtual: number | null): SkuGrupoRow {
@@ -137,6 +138,18 @@ export async function syncEstoqueFornecedorSkus(
     } catch (e: unknown) {
       console.error("[syncMercadoLivreEstoqueSkusSeller]", sellerId, e);
     }
+    // TikTok Shop no mesmo gatilho do ML (venda/reposição) — isolado: falha num canal
+    // nunca derruba o push do outro. No-op silencioso pra seller sem TikTok conectado.
+    try {
+      await syncTiktokShopEstoqueSkusSeller({
+        sellerId,
+        orgId: opts.orgId,
+        fornecedorId: opts.fornecedorId,
+        skuCodes,
+      });
+    } catch (e: unknown) {
+      console.error("[syncTiktokShopEstoqueSkusSeller]", sellerId, e);
+    }
   }
 
   return { sellers: synced, fornecedorMlOk };
@@ -211,6 +224,17 @@ export async function syncEstoqueFornecedorGrupo(
           fornecedorId: opts.fornecedorId,
           skuCodes: skuCodesGrupo,
         });
+        // TikTok Shop no mesmo gatilho (ver comentário no sync por SKUs acima).
+        try {
+          await syncTiktokShopEstoqueSkusSeller({
+            sellerId,
+            orgId: opts.orgId,
+            fornecedorId: opts.fornecedorId,
+            skuCodes: skuCodesGrupo,
+          });
+        } catch (e: unknown) {
+          console.error("[syncTiktokShopEstoqueSkusSeller]", sellerId, grupoKey, e);
+        }
         synced += 1;
       }
     } catch (e: unknown) {

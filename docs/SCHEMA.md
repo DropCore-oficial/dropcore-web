@@ -4519,3 +4519,27 @@ cron, `fn_seller_tiktokshop_integracao_get` ganha created_at (DROP+CREATE),
 service_role. PENDENTE: validar assinatura HMAC e formatos reais na Ferramenta de teste
 de API antes do 1º seller; falha de ingest ainda não alimenta ml_sync_falhas (tabela é
 ML-específica — decidir na Fase 6 se generaliza ou cria tts_sync_falhas).
+
+## TikTok Shop — Fase 4: mapa de SKU + push de estoque (2026-12-16)
+
+**Tabela `seller_tiktokshop_sku_map`** (script `create-seller-tiktokshop-sku-map.sql`,
+regra 9: acesso SÓ via RPC service_role — o mapa do ML é pré-regra-9 e segue .from()):
+vínculo sku DropCore ↔ (tts_product_id, tts_sku_id); unique(seller_id, product, sku_id)
+é a chave do upsert; índice (seller_id, sku) pro push. RPCs:
+`fn_seller_tiktokshop_sku_map_upsert_lote` (jsonb), `_por_skus`, `_limpar` (remove tudo
+fora da varredura completa — lição produto morto ML 2026-11-24), `_delete_product`.
+
+**`tiktokShopSkuSync.ts`**: varre o catálogo (ACTIVATE + SELLER_DEACTIVATED, espelho de
+"ativos+pausados" do ML), extrai seller_sku de cada SKU de produto, upsert em lote +
+limpeza de morto; varredura que falha NÃO limpa o mapa (limparia vínculo vivo). Disparado
+no callback OAuth (after(), mapa pronto antes da 1ª venda) e sob demanda pelo push.
+
+**`tiktokShopSyncEstoque.ts`**: espelho de sellerMercadoLivreSyncEstoque — MESMA trava
+`aplicarEstoqueSegurancaMl` (≤5 anuncia 0; decisão Sr Stark 2026-11-24, vale pra canal
+externo em geral); SKU fora do mapa re-sincroniza SEMPRE (lição Felipão/DJU003031);
+update por produto com warehouse de venda resolvido 1x por rodada; erro "produto não
+existe" remove do mapa e para de tentar (lição MLB8008986354). Plugado em
+`fornecedorEstoqueSyncOnChange` (syncEstoqueFornecedorSkus + Grupo) no MESMO gatilho do
+ML, isolado por try/catch — falha num canal não derruba o outro; no-op silencioso pra
+seller sem TikTok. PENDENTE Fase 6: TikTok não confirma valor final gravado (sem
+conferência de divergência ainda) e falha não alimenta ml_sync_falhas.

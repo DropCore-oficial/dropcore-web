@@ -5,6 +5,8 @@
  * Espelho de /api/seller/mercadolivre/oauth.
  */
 import { NextResponse, type NextRequest } from "next/server";
+import { after } from "next/server";
+import { sincronizarSkuTiktokShop } from "@/lib/tiktokShopSkuSync";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   TIKTOKSHOP_OAUTH_STATE_COOKIE,
@@ -94,6 +96,14 @@ export async function POST(req: NextRequest) {
       targetTable: "seller_tiktokshop_integrations",
       targetId: seller.id,
     });
+
+    // Primeiro mapeamento SKU↔produto em background — o seller não precisa esperar a
+    // primeira venda pro vínculo (e o push de estoque) existirem.
+    after(() =>
+      sincronizarSkuTiktokShop(seller.id).catch((e: unknown) => {
+        console.error("[seller/tiktokshop/oauth] sync inicial do mapa de SKU:", e);
+      })
+    );
 
     const res = NextResponse.json({
       ok: true,

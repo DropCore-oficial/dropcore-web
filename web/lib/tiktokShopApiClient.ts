@@ -257,6 +257,83 @@ export async function ttsBuscarPedidoDetalhe(
   return { ok: true, order: res.data.orders?.[0] ?? null };
 }
 
+export type TiktokShopProdutoSku = {
+  id: string;
+  seller_sku?: string | null;
+};
+
+export type TiktokShopProduto = {
+  id: string;
+  title?: string | null;
+  status?: string | null;
+  skus?: TiktokShopProdutoSku[];
+};
+
+/** Catálogo do seller no TikTok (ativos + desativados pelo seller — espelho do "ativos +
+ * pausados" do ML: o vínculo SKU↔produto tem que sobreviver a produto desativado, senão
+ * nunca é remapeado quando reativar). Pagina até esgotar. */
+export async function ttsBuscarTodosProdutos(ctx: TiktokShopAuthContext): Promise<TiktokShopProduto[] | null> {
+  const produtos: TiktokShopProduto[] = [];
+  for (const status of ["ACTIVATE", "SELLER_DEACTIVATED"]) {
+    let pageToken = "";
+    while (true) {
+      const res = await ttsPost<{ products?: TiktokShopProduto[]; next_page_token?: string | null }>(
+        "/product/202309/products/search",
+        ctx,
+        { status },
+        { page_size: "100", ...(pageToken ? { page_token: pageToken } : {}) }
+      );
+      if (!res.ok) return produtos.length > 0 ? produtos : null;
+      produtos.push(...(res.data.products ?? []));
+      pageToken = res.data.next_page_token ?? "";
+      if (!pageToken || (res.data.products ?? []).length === 0) break;
+    }
+  }
+  return produtos;
+}
+
+export type TiktokShopWarehouse = {
+  id: string;
+  type?: string | null;
+  effect_status?: string | null;
+  is_default?: boolean;
+};
+
+/** Armazéns da loja — o update de estoque pede warehouse_id quando a loja tem mais de um;
+ * usamos sempre o de venda (SALES_WAREHOUSE) habilitado, preferindo o default. */
+export async function ttsBuscarWarehouseVendaId(ctx: TiktokShopAuthContext): Promise<string | null> {
+  const res = await ttsGet<{ warehouses?: TiktokShopWarehouse[] }>("/logistics/202309/warehouses", ctx);
+  if (!res.ok) return null;
+  const vendas = (res.data.warehouses ?? []).filter(
+    (w) => (w.type ?? "SALES_WAREHOUSE") === "SALES_WAREHOUSE" && (w.effect_status ?? "ENABLED") === "ENABLED"
+  );
+  return (vendas.find((w) => w.is_default) ?? vendas[0])?.id ?? null;
+}
+
+/** Atualiza estoque de SKUs de UM produto (POST /inventory/update). O TikTok não devolve
+ * o valor final gravado (diferente do ML, que confirma e já nos pegou clampando em
+ * silêncio) — por enquanto sucesso = code 0; conferência de divergência fica pra quando
+ * houver endpoint de leitura barato na Fase 6. */
+export async function ttsAtualizarEstoque(
+  productId: string,
+  atualizacoes: Array<{ skuId: string; quantidade: number }>,
+  warehouseId: string | null,
+  ctx: TiktokShopAuthContext
+): Promise<{ ok: true } | { ok: false; erro: string; code?: number }> {
+  const res = await ttsPost<Record<string, never>>(
+    `/product/202309/products/${productId}/inventory/update`,
+    ctx,
+    {
+      skus: atualizacoes.map((a) => ({
+        id: a.skuId,
+        inventory: [{ ...(warehouseId ? { warehouse_id: warehouseId } : {}), quantity: a.quantidade }],
+      })),
+    }
+  );
+  if (!res.ok) return { ok: false, erro: res.erro, code: res.code };
+  return { ok: true };
+}
+
 /** Pedidos recentes aguardando despacho — rede de segurança da reconciliação (espelho de
  * buscarPedidosRecentes do ML). Pagina via page_token até o limite. */
 export async function ttsBuscarPedidosRecentes(
