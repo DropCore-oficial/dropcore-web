@@ -977,14 +977,19 @@ function PedidosDespacho({
             Selecionar todos desta página ({pacotes.length})
           </label>
 
-          {selecionados.size > 0 && subaba === "pra_enviar" && (
+          {/* Também na aba "Para retirar": etiqueta marcada como impressa mas que não saiu
+              na impressora (pop-up bloqueado, papel, etc.) precisa de reimpressão — a API
+              já suporta e não duplica o carimbo de impressa (caso real Vinz 16/12). */}
+          {selecionados.size > 0 && (subaba === "pra_enviar" || subaba === "retirada") && (
             <button
               type="button"
               onClick={imprimirSelecionados}
               disabled={imprimindo}
               className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {imprimindo ? "Gerando..." : `Imprimir etiqueta (${selecionados.size} pacote${selecionados.size > 1 ? "s" : ""})`}
+              {imprimindo
+                ? "Gerando..."
+                : `${subaba === "retirada" ? "Reimprimir" : "Imprimir"} etiqueta (${selecionados.size} pacote${selecionados.size > 1 ? "s" : ""})`}
             </button>
           )}
 
