@@ -201,3 +201,87 @@ export async function ttsPost<T>(
     body,
   });
 }
+
+/**
+ * Valida a assinatura que o TikTok manda no header `Authorization` de cada webhook:
+ * HMAC-SHA256 de (app_key + corpo cru da requisição) com o app_secret como chave, em hex.
+ * Pura de propósito (testável sem rede) — o corpo tem que ser o TEXTO CRU exatamente como
+ * chegou (JSON.parse + stringify reordena/reescapa e muda o hex).
+ */
+export function tiktokShopWebhookSignatureValida(
+  appKey: string,
+  appSecret: string,
+  rawBody: string,
+  authorizationHeader: string | null | undefined
+): boolean {
+  const recebida = (authorizationHeader ?? "").trim();
+  if (!recebida) return false;
+  const esperada = createHmac("sha256", appSecret).update(`${appKey}${rawBody}`).digest("hex");
+  return recebida === esperada;
+}
+
+export type TiktokShopLineItem = {
+  id?: string;
+  product_id?: string;
+  product_name?: string | null;
+  sku_id?: string;
+  seller_sku?: string | null;
+  sale_price?: string | number | null;
+  /** O TikTok representa cada UNIDADE como um line_item separado (sem quantity) — o campo
+   * fica aqui só como defesa caso algum payload futuro venha agregado. */
+  quantity?: number;
+};
+
+export type TiktokShopPedidoDetalhe = {
+  id: string;
+  status: string;
+  create_time?: number;
+  update_time?: number;
+  payment?: { total_amount?: string | number | null; currency?: string | null } | null;
+  recipient_address?: {
+    name?: string | null;
+    district_info?: Array<{ address_level_name?: string | null; address_name?: string | null }> | null;
+  } | null;
+  line_items?: TiktokShopLineItem[];
+};
+
+/** Detalhe de 1 pedido — GET /order/202309/orders aceita lista de ids; aqui sempre 1. */
+export async function ttsBuscarPedidoDetalhe(
+  orderId: string,
+  ctx: TiktokShopAuthContext
+): Promise<{ ok: true; order: TiktokShopPedidoDetalhe | null } | { ok: false; erro: string }> {
+  const res = await ttsGet<{ orders?: TiktokShopPedidoDetalhe[] }>("/order/202309/orders", ctx, {
+    ids: orderId,
+  });
+  if (!res.ok) return { ok: false, erro: res.erro };
+  return { ok: true, order: res.data.orders?.[0] ?? null };
+}
+
+/** Pedidos recentes aguardando despacho — rede de segurança da reconciliação (espelho de
+ * buscarPedidosRecentes do ML). Pagina via page_token até o limite. */
+export async function ttsBuscarPedidosRecentes(
+  ctx: TiktokShopAuthContext,
+  janelaHoras: number,
+  maxPedidos: number
+): Promise<string[] | null> {
+  const agora = Math.floor(Date.now() / 1000);
+  const ids: string[] = [];
+  let pageToken = "";
+  while (ids.length < maxPedidos) {
+    const res = await ttsPost<{ orders?: Array<{ id: string }>; next_page_token?: string | null }>(
+      "/order/202309/orders/search",
+      ctx,
+      {
+        order_status: "AWAITING_SHIPMENT",
+        create_time_ge: agora - janelaHoras * 3600,
+        create_time_lt: agora,
+      },
+      { page_size: "50", ...(pageToken ? { page_token: pageToken } : {}) }
+    );
+    if (!res.ok) return ids.length > 0 ? ids : null;
+    ids.push(...(res.data.orders ?? []).map((o) => String(o.id)));
+    pageToken = res.data.next_page_token ?? "";
+    if (!pageToken || (res.data.orders ?? []).length === 0) break;
+  }
+  return ids.slice(0, maxPedidos);
+}

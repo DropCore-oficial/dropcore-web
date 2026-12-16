@@ -4489,3 +4489,33 @@ sign/access_token — testes com vetor fixo em tiktokShopApiClient.test.ts;
 shop_id/cipher pós-OAuth). Formato da assinatura ainda PENDENTE de validação ao vivo
 contra a Ferramenta de teste de API do Partner Center (fazer na Fase 2, antes do
 primeiro seller real).
+
+## TikTok Shop — Fase 3: venda entra no sistema (2026-12-16)
+
+Espelho do trilho de ingestão do ML, mesmo motor financeiro (`submitSellerErpPedido` é
+agnóstico de canal — zero mudança no financeiro). `web/lib/tiktokShopPedidoIngest.ts`:
+webhook e cron usam o MESMO núcleo; referência externa `tts:{order_id}`; só ingere
+status pago/pronto (AWAITING_SHIPMENT/PARTIALLY_SHIPPING/AWAITING_COLLECTION — UNPAID/
+ON_HOLD ainda cancelável pelo comprador, ingerir cedo criaria bloqueio de saldo de venda
+que nunca existiu); TikTok manda 1 line_item POR UNIDADE → `agruparLineItemsPorSku` soma
+(testes); sem seller_sku → placeholder `anuncio_sem_sku` + aviso (mesmo caminho ML);
+pedido anterior à conexão ignorado (lição ML 2026-09-26, usa created_at da integração).
+
+**Webhook** `/api/webhooks/tiktokshop` (configurar em "Gerenciar webhook" no Partner
+Center pós-deploy): TikTok ASSINA cada chamada (Authorization = HMAC-SHA256 de
+app_key+corpo cru com app_secret) — `tiktokShopWebhookSignatureValida` descarta payload
+inválido com 401 (ML não tem isso); responde 200 rápido e processa em `after()`; nunca
+decide pelo payload, rebusca o pedido na API. CANCELLED →
+`cancelamentoTiktokReconciliacao.ts` (espelho da lição ML 2026-10-09: confirma na API e
+estorna via `cancelarPedidoEEstornar`, motivo_tecnico `tts_sem_sync`) — buraco do
+"cancelamento zumbi" fechado desde o dia 1, sem esperar a Fase 7.
+
+**Reconciliação** `tiktokShopPedidosReconciliacao.ts` + cron
+`dropcore-tiktokshop-pedidos-reconciliacao` (15 min, janela 24h, máx 50/seller,
+isolamento por seller e por pedido — lições ML 2026-10-24; registrado em
+CRONS_ESPERADOS). SQL em `add-tiktokshop-pedidos-reconciliacao-cron.sql`: locks 913016,
+cron, `fn_seller_tiktokshop_integracao_get` ganha created_at (DROP+CREATE),
+`fn_seller_tiktokshop_integracoes_conectadas` nova (+ índice parcial), grants só
+service_role. PENDENTE: validar assinatura HMAC e formatos reais na Ferramenta de teste
+de API antes do 1º seller; falha de ingest ainda não alimenta ml_sync_falhas (tabela é
+ML-específica — decidir na Fase 6 se generaliza ou cria tts_sync_falhas).

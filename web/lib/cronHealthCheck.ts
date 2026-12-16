@@ -24,6 +24,7 @@ export const CRONS_ESPERADOS = [
   "dropcore-pedidos-erro-saldo-retry",
   "dropcore-pedidos-postado-auto-retry",
   "dropcore-repasse-fornecedor-atrasado",
+  "dropcore-tiktokshop-pedidos-reconciliacao",
   "dropcore-cron-healthcheck",
 ] as const;
 
