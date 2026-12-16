@@ -493,6 +493,9 @@ export default function SellerPedidosPage() {
               // ML devolveu causa "invoice_pending" — falta o PRÓPRIO seller emitir a
               // nota fiscal, é ação dele, não espera (correção 2026-12-07).
               const faltaNotaFiscal = p.status === "enviado" && !p.tem_etiqueta && p.canal_venda === "mercado_livre" && Boolean(p.nota_fiscal_pendente);
+              // TikTok Shop: a etiqueta também chega sozinha (cron de 15 min, Fase 5) —
+              // mesma lógica de "aguardando, não parado" do buffer do ML.
+              const etiquetaACaminhoTts = p.status === "enviado" && !p.tem_etiqueta && p.canal_venda === "tiktok_shop";
 
     return (
       <>
@@ -507,13 +510,13 @@ export default function SellerPedidosPage() {
                           "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium",
                           faltaNotaFiscal
                             ? NOTA_FISCAL_BADGE_CLASS
-                            : etiquetaEmBufferMl
+                            : etiquetaEmBufferMl || etiquetaACaminhoTts
                               ? ML_BUFFER_BADGE_CLASS
                               : STATUS_PILL[p.status] ?? "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                         )}
                       >
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
-                        {faltaNotaFiscal ? "Nota fiscal pendente" : etiquetaEmBufferMl ? "Etiqueta em buffer (ML)" : statusLabel[p.status] ?? p.status}
+                        {faltaNotaFiscal ? "Nota fiscal pendente" : etiquetaEmBufferMl ? "Etiqueta em buffer (ML)" : etiquetaACaminhoTts ? "Etiqueta a caminho (TikTok)" : statusLabel[p.status] ?? p.status}
                       </span>
                       {etiquetaRecemLiberada(p) ? (
                         <span
@@ -651,7 +654,7 @@ export default function SellerPedidosPage() {
                     </div>
                   )}
 
-                  {p.status === "enviado" && !p.tem_etiqueta && p.canal_venda !== "mercado_livre" && (
+                  {p.status === "enviado" && !p.tem_etiqueta && p.canal_venda !== "mercado_livre" && p.canal_venda !== "tiktok_shop" && (
                       <button
                         type="button"
                         onClick={() => setEtiquetaModalPedidoId(p.id)}

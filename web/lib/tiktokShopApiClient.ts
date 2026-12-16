@@ -243,6 +243,9 @@ export type TiktokShopPedidoDetalhe = {
     district_info?: Array<{ address_level_name?: string | null; address_name?: string | null }> | null;
   } | null;
   line_items?: TiktokShopLineItem[];
+  /** Pacote(s) do envio — é por package_id que a etiqueta (shipping document) é buscada. */
+  packages?: Array<{ id?: string | null }> | null;
+  tracking_number?: string | null;
 };
 
 /** Detalhe de 1 pedido — GET /order/202309/orders aceita lista de ids; aqui sempre 1. */
@@ -332,6 +335,74 @@ export async function ttsAtualizarEstoque(
   );
   if (!res.ok) return { ok: false, erro: res.erro, code: res.code };
   return { ok: true };
+}
+
+export type TiktokShopReturn = {
+  return_id: string;
+  order_id: string;
+  /** REFUND (só reembolso, peça fica com o cliente) | RETURN_AND_REFUND (peça volta) |
+   * CANCEL (cancelamento pré-envio — tratado pelo fluxo de cancelamento, não aqui). */
+  return_type?: string | null;
+  return_status?: string | null;
+  return_reason?: string | null;
+  return_reason_text?: string | null;
+};
+
+/** Devoluções/reembolsos de um pedido — explícito na API do TikTok (diferente do ML, que
+ * exige heurística em cima de claims). */
+export async function ttsBuscarReturnsPorPedido(
+  orderId: string,
+  ctx: TiktokShopAuthContext
+): Promise<TiktokShopReturn[] | null> {
+  const res = await ttsPost<{ return_orders?: TiktokShopReturn[] }>(
+    "/return_refund/202309/returns/search",
+    ctx,
+    { order_ids: [orderId] },
+    { page_size: "20" }
+  );
+  if (!res.ok) return null;
+  return res.data.return_orders ?? [];
+}
+
+export type TtsEtiquetaPdfResultado = { pdfBase64: string | null; erro: string | null };
+
+/**
+ * Etiqueta real de envio (PDF) de um pedido — espelho de mlBuscarEtiquetaPdf: pedido →
+ * package_id → shipping document (doc_url) → download do PDF em base64. Erro em qualquer
+ * etapa volta como texto pro retry gravar em etiqueta_ml_ultimo_erro (coluna reusada,
+ * nome histórico) e tentar de novo depois — etiqueta ainda não liberada NÃO é exceção.
+ */
+export async function ttsBuscarEtiquetaPdf(
+  orderId: string,
+  ctx: TiktokShopAuthContext
+): Promise<TtsEtiquetaPdfResultado> {
+  const orderRes = await ttsBuscarPedidoDetalhe(orderId, ctx);
+  if (!orderRes.ok) return { pdfBase64: null, erro: orderRes.erro };
+  const packageId = orderRes.order?.packages?.find((p) => p?.id)?.id ?? null;
+  if (!packageId) return { pdfBase64: null, erro: "Pedido ainda sem package_id no TikTok Shop." };
+
+  const docRes = await ttsGet<{ doc_url?: string | null }>(
+    `/fulfillment/202309/packages/${packageId}/shipping_documents`,
+    ctx,
+    { document_type: "SHIPPING_LABEL" }
+  );
+  if (!docRes.ok) return { pdfBase64: null, erro: docRes.erro };
+  const docUrl = docRes.data.doc_url;
+  if (!docUrl) return { pdfBase64: null, erro: "TikTok Shop ainda não liberou o documento de envio (sem doc_url)." };
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45_000);
+  try {
+    const res = await fetch(docUrl, { signal: ctrl.signal, cache: "no-store" });
+    if (!res.ok) return { pdfBase64: null, erro: `Download da etiqueta falhou (HTTP ${res.status}).` };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length === 0) return { pdfBase64: null, erro: "Download da etiqueta veio vazio." };
+    return { pdfBase64: buf.toString("base64"), erro: null };
+  } catch (e: unknown) {
+    return { pdfBase64: null, erro: e instanceof Error ? e.message : "Falha no download da etiqueta." };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Pedidos recentes aguardando despacho — rede de segurança da reconciliação (espelho de

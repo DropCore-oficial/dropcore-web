@@ -202,6 +202,12 @@ function notaFiscalPendente(p: Pedido): boolean {
   return p.status === "enviado" && !p.tem_etiqueta_oficial && p.canal_venda === "mercado_livre" && Boolean(p.nota_fiscal_pendente);
 }
 
+/** TikTok Shop sem etiqueta ainda — ela chega sozinha (cron de 15 min, Fase 5 do TikTok),
+ * então não há o que imprimir/postar: fora de seleção em lote, igual ao buffer do ML. */
+function aguardandoEtiquetaTts(p: Pedido): boolean {
+  return p.status === "enviado" && !p.tem_etiqueta_oficial && p.canal_venda === "tiktok_shop";
+}
+
 /** Etiqueta já saiu do buffer (ou chegou de qualquer outro jeito) mas ainda não foi
  * impressa — fica priorizado no topo da lista (ver fn_fornecedor_pedidos_lista) e ganha
  * este selo pra ficar óbvio por que ele subiu. */
@@ -474,7 +480,7 @@ export default function FornecedorPedidosPage() {
   // Fornecedor do CD DropCore (estoque mora no armazém da DropCore, não com ele): nenhum
   // pedido dele entra em lote de impressão/postagem própria — a equipe do CD cuida disso
   // em /admin/cd (ver badge "Preparado pelo CD DropCore" no card).
-  const idsEnviados = operaNoCd ? [] : pedidos.filter((p) => p.status === "enviado" && !emBufferMl(p) && !notaFiscalPendente(p)).flatMap((p) => p.pack_pedido_ids);
+  const idsEnviados = operaNoCd ? [] : pedidos.filter((p) => p.status === "enviado" && !emBufferMl(p) && !notaFiscalPendente(p) && !aguardandoEtiquetaTts(p)).flatMap((p) => p.pack_pedido_ids);
   const selecionadosParaSeparacao = [...selectedIds].filter((id) => idsEnviados.includes(id));
   const pedidosSelecionadosParaSeparacao = pedidos.filter((p) =>
     p.pack_pedido_ids.some((id) => selecionadosParaSeparacao.includes(id))
@@ -689,7 +695,7 @@ export default function FornecedorPedidosPage() {
                         type="checkbox"
                         checked={p.pack_pedido_ids.every((id) => selectedIds.has(id))}
                         onChange={() => toggleSelecionar(p.pack_pedido_ids)}
-                        disabled={operaNoCd || p.status !== "enviado" || emBufferMl(p) || notaFiscalPendente(p)}
+                        disabled={operaNoCd || p.status !== "enviado" || emBufferMl(p) || notaFiscalPendente(p) || aguardandoEtiquetaTts(p)}
                         aria-label={`Incluir pedido ${p.id} no lote`}
                         title={
                           operaNoCd
@@ -700,7 +706,9 @@ export default function FornecedorPedidosPage() {
                                 ? "Aguardando nota fiscal do seller — o Mercado Livre não libera a etiqueta sem ela"
                                 : emBufferMl(p)
                                   ? "Etiqueta ainda em buffer do Mercado Livre — não dá pra incluir no lote"
-                                  : "Incluir no lote"
+                                  : aguardandoEtiquetaTts(p)
+                                    ? "Etiqueta do TikTok Shop a caminho — chega sozinha, não dá pra incluir no lote ainda"
+                                    : "Incluir no lote"
                         }
                         className="mt-1 shrink-0 rounded border-neutral-300 disabled:cursor-not-allowed dark:border-neutral-600"
                       />
@@ -715,13 +723,13 @@ export default function FornecedorPedidosPage() {
                           "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium",
                           notaFiscalPendente(p)
                             ? NOTA_FISCAL_BADGE_CLASS
-                            : emBufferMl(p)
+                            : emBufferMl(p) || aguardandoEtiquetaTts(p)
                               ? ML_BUFFER_BADGE_CLASS
                               : STATUS_PILL[p.status] ?? "bg-neutral-100 text-[var(--muted)] dark:bg-neutral-800"
                         )}
                       >
                         <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
-                        {notaFiscalPendente(p) ? "Nota fiscal pendente" : emBufferMl(p) ? "Etiqueta em buffer (ML)" : statusLabel[p.status] ?? p.status}
+                        {notaFiscalPendente(p) ? "Nota fiscal pendente" : emBufferMl(p) ? "Etiqueta em buffer (ML)" : aguardandoEtiquetaTts(p) ? "Etiqueta a caminho (TikTok)" : statusLabel[p.status] ?? p.status}
                       </span>
                       {etiquetaRecemLiberada(p) ? (
                         <span
@@ -980,7 +988,48 @@ export default function FornecedorPedidosPage() {
                     </div>
                   )}
 
-                  {p.status === "enviado" && !p.tem_etiqueta_oficial && p.canal_venda !== "mercado_livre" && (
+                  {aguardandoEtiquetaTts(p) && (
+                    <div
+                      role="status"
+                      className="relative mt-3 overflow-hidden rounded-xl border border-violet-500/40 bg-transparent dark:border-violet-400/45"
+                    >
+                      <div
+                        aria-hidden
+                        className="pointer-events-none absolute left-0 top-4 bottom-4 w-1 rounded-r-full bg-violet-500/70 dark:bg-violet-400/70"
+                      />
+                      <div className="pl-4 pr-3 py-3 sm:pl-5 sm:pr-4 sm:py-3.5">
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-violet-500/35 bg-violet-500/10 dark:border-violet-400/40 dark:bg-violet-500/12">
+                            <svg
+                              className={cn(ML_BUFFER_TEXT_PRIMARY, "h-5 w-5")}
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden
+                            >
+                              <circle cx="12" cy="12" r="10" />
+                              <line x1="12" y1="8" x2="12" y2="12" />
+                              <line x1="12" y1="16" x2="12.01" y2="16" />
+                            </svg>
+                          </span>
+                          <div className="min-w-0">
+                            <p className={cn(ML_BUFFER_TEXT_PRIMARY, "text-base font-bold leading-snug tracking-tight")}>
+                              Aguardando o TikTok Shop liberar a etiqueta
+                            </p>
+                            <p className="mt-1 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">
+                              O sistema busca sozinho a cada 15 minutos — assim que liberar, ela aparece
+                              aqui pronta pra imprimir. Não precisa fazer nada por enquanto.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {p.status === "enviado" && !p.tem_etiqueta_oficial && p.canal_venda !== "mercado_livre" && p.canal_venda !== "tiktok_shop" && (
                     <div
                       role="status"
                       className="relative mt-3 overflow-hidden rounded-xl border border-[var(--danger)]/55 bg-transparent shadow-sm shadow-red-500/10 dark:border-red-400/55 dark:bg-transparent dark:shadow-none"

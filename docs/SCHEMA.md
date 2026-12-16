@@ -4543,3 +4543,73 @@ existe" remove do mapa e para de tentar (lição MLB8008986354). Plugado em
 ML, isolado por try/catch — falha num canal não derruba o outro; no-op silencioso pra
 seller sem TikTok. PENDENTE Fase 6: TikTok não confirma valor final gravado (sem
 conferência de divergência ainda) e falha não alimenta ml_sync_falhas.
+
+## TikTok Shop — Fase 5: etiqueta de envio (2026-12-16)
+
+ZERO SQL novo — decisão deliberada de REUSAR o que já existe: as colunas de etiqueta de
+`pedidos` são genéricas (`etiqueta_pdf_base64`, `etiqueta_liberada_em`,
+`etiqueta_tentativas`, `etiqueta_ultima_tentativa_em`, `etiqueta_alerta_enviado_em`;
+`etiqueta_ml_ultimo_erro` guarda o erro DO CANAL DA LINHA — nome histórico, não renomear
+sem migração destrutiva), então a tela do fornecedor baixa a etiqueta do TikTok sem
+mudar uma linha. O cron também é o mesmo: `etiqueta-ml-retry` (15 min, lock existente)
+agora roda `runEtiquetaTiktokRetry` em paralelo ao ML e ao fornecedor (chave `tiktok` no
+JSON do cron).
+
+`web/lib/etiquetaTiktokRetry.ts`: espelho do etiquetaMlRetry — mesma régua (teto 1920
+tentativas ≈ 20 dias, alerta 1x por pedido, aviso de esgotamento só pro admin), filtro
+`canal_venda=tiktok_shop` + `referencia_externa like 'tts:%'`; rede de segurança de
+cancelamento (pedido CANCELLED na API estorna via cancelamentoTiktokReconciliacao);
+SEM o backoff de "envio programado" (exclusividade do buffer do ML — se surgir padrão
+equivalente no TikTok, aplicar a mesma lição Noblesse 14/12).
+`ttsBuscarEtiquetaPdf` (tiktokShopApiClient): pedido → package_id →
+`/fulfillment/202309/packages/{id}/shipping_documents?document_type=SHIPPING_LABEL` →
+download do doc_url em base64 (45s timeout) — formato PENDENTE de validação na
+Ferramenta de teste de API. `notifyAdminsEtiquetaMlFalha`/`Esgotada` ganharam
+`canal_label` opcional (default "Mercado Livre", 100% compatível com chamadores atuais).
+
+## TikTok Shop — Fase 6: multi-canal nos pontos hardcoded (2026-12-16)
+
+Varredura dos `=== "mercado_livre"` do inventário. O que mudou:
+1. **ml_sync_falhas multi-canal** (SQL `add-canal-ml-sync-falhas-tiktok.sql`): coluna
+   `canal` default 'mercado_livre'; canal entra no índice único do ON CONFLICT e no
+   resolver (falha do TikTok no SKU X nunca reincide/resolve na linha do ML do mesmo
+   SKU); `fn_ml_sync_falha_registrar/_resolver` ganham p_canal com DEFAULT (código
+   deployado antigo continua funcionando durante o deploy) e `_listar_pendentes` devolve
+   canal (DROP+CREATE). `mlSyncRetry` agora reusa o pipeline DO CANAL da linha
+   (tiktok → syncTiktokShopEstoqueSkusSeller / ingerirPedidoTiktokShopPorSeller).
+   Pontas TikTok registram/resolvem: push de estoque (tiktokShopSyncEstoque, ml_item_id
+   guarda tts_product_id — nome histórico) e ingest da reconciliação.
+2. **Auto-postado TikTok** (`tiktokShopPostadoSync.ts`): IN_TRANSIT promove enviado →
+   aguardando_repasse e DELIVERED/COMPLETED → entregue, pelo MESMO núcleo
+   pedidoPostadoPromote do ML (claim atômico + trava BLOQUEADO→AGUARDANDO_REPASSE +
+   repararExtratoBloqueado); eventos `pedido_postado_via_tts_status` /
+   `pedido_entregue_via_tts_status`. Tempo real no webhook (STATUS_QUE_PROMOVEM) + rede
+   de segurança na reconciliação de 15 min (idade mínima 30 min, summary
+   promovidos_postado/entregue). Nunca confia no payload — rebusca status na API.
+3. **Telas**: seller e fornecedor ganham badge/box "Etiqueta a caminho (TikTok)" (mesmo
+   visual do buffer ML), pedido TikTok sem etiqueta fica FORA da seleção em lote e NÃO
+   mostra o aviso/botão de etiqueta manual (ela chega sozinha). notifyFornecedorPedidoParaPostar
+   com texto próprio do TikTok.
+NÃO mudaram (ML-specific por desenho): buffer/previsão de etiqueta ML, nota fiscal
+pendente (invoice_pending), normalização de PDF do ML nas etiquetas combinadas (TikTok
+cai no fallback genérico que já existia), filtro admin "buffer ML", demo Segatto.
+
+## TikTok Shop — Fase 7: devoluções (2026-12-16)
+
+MESMO registro, trava e telas do ML: `seller_ml_devolucoes_detectadas` com
+`ml_claim_id = 'tts:{return_id}'` e `criterio = 'tts_return'` (constraint ampliada em
+`add-tts-devolucao-criterio.sql`); trava via `fn_devolucao_auto_travar`, repasse já pago
+vira débito (`registrarDevolucaoPosRepasse`), avisos com os mesmos notifiers
+(notifyAdminsDevolucaoMl ganhou criterio/título TikTok). **Blindagem cruzada**: as 3
+varreduras do ML (reavaliar, entregas físicas, claims fechados) pulam `tts:%` — e a do
+TikTok só olha `tts:%` — linha de um canal nunca é consultada na API do outro.
+
+`tiktokShopDevolucaoDeteccao.ts`: detecção EXPLÍCITA (return_type REFUND/
+RETURN_AND_REFUND da API — sem heurística), em tempo real pelo webhook tipo 2 +
+desfechos na reconciliação de 15 min: peça voltou (RETURN_RECEIVED/SUCCESS com
+RETURN_AND_REFUND) → `fn_devolucao_marcar_entrega_confirmada_ml` + aviso 72h do
+fornecedor; negada/cancelada → `fn_devolucao_venda_mantida_liberar`. **Caso SEM desfecho
+automático de propósito**: REFUND concluído sem a peça voltar — no ML a cobertura sai do
+bolso do ML (venda mantida), no TikTok sai do settlement do seller; regra comercial a
+definir pelo Sr Stark, até lá fica EM_DEVOLUCAO pro admin na tela. Formatos de
+return_status PENDENTES de validação na Ferramenta de teste de API.

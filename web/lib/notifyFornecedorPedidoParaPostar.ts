@@ -87,6 +87,7 @@ export async function notifyFornecedorPedidoParaPostar(params: {
   const produto = pedido?.nome_produto?.trim() || "Produto";
   const num = pedido?.marketplace_numero ? `#${pedido.marketplace_numero}` : "";
   const canalMl = pedido?.canal_venda === "mercado_livre";
+  const canalTts = pedido?.canal_venda === "tiktok_shop";
 
   const [{ data: sellerRow }, { data: fornRow }] = await Promise.all([
     pedido?.seller_id
@@ -97,7 +98,7 @@ export async function notifyFornecedorPedidoParaPostar(params: {
   const sellerNome = sellerRow?.nome?.trim() || "seller";
   const operaNoCd = Boolean(fornRow?.opera_no_cd);
 
-  const resumoVenda = `${produto} (${qtd} un) — ${valorBRL} (sua parte). Venda do seller ${sellerNome}${canalMl ? " no Mercado Livre" : ""}.`;
+  const resumoVenda = `${produto} (${qtd} un) — ${valorBRL} (sua parte). Venda do seller ${sellerNome}${canalMl ? " no Mercado Livre" : canalTts ? " no TikTok Shop" : ""}.`;
   const { titulo, mensagem, ctaLabel } = operaNoCd
     ? {
         titulo: `Novo pedido do seu produto — despacho pelo CD DropCore ${num}`.trim(),
@@ -108,7 +109,9 @@ export async function notifyFornecedorPedidoParaPostar(params: {
         titulo: `Novo pedido para postar ${num}`.trim(),
         mensagem: canalMl
           ? `${resumoVenda} A etiqueta de envio libera assim que o seller emitir a nota fiscal da venda — o sistema busca sozinho a cada 15 min e ela aparece no seu painel pronta pra imprimir. Despache dentro do prazo pra não derrubar a reputação da conta.`
-          : `${resumoVenda} Imprima a etiqueta no painel e despache dentro do prazo.`,
+          : canalTts
+            ? `${resumoVenda} A etiqueta de envio chega sozinha no seu painel (o sistema busca a cada 15 min) — imprima e despache dentro do prazo pra não derrubar a reputação da loja.`
+            : `${resumoVenda} Imprima a etiqueta no painel e despache dentro do prazo.`,
         ctaLabel: "Ver pedido e etiqueta",
       };
 

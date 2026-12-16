@@ -20,6 +20,7 @@ import {
 } from "@/lib/tiktokShopApiClient";
 import { estoqueDisponivelParaVenda, aplicarEstoqueSegurancaMl } from "@/lib/skuGrupoEstoqueCalculo";
 import { sincronizarSkuTiktokShop } from "@/lib/tiktokShopSkuSync";
+import { registrarMlSyncFalha, resolverMlSyncFalha } from "@/lib/mlSyncFalhas";
 
 const API_PAUSE_MS = 220;
 
@@ -123,13 +124,25 @@ export async function syncTiktokShopEstoqueSkusSeller(opts: {
 
   const warehouseId = await ttsBuscarWarehouseVendaId(ctx);
 
+  // SKUs por produto — pro registro/resolução de falha por SKU (mesmo padrão do ML).
+  const skusPorProduto = new Map<string, string[]>();
+  for (const row of mapRows) {
+    const lista = skusPorProduto.get(row.tts_product_id) ?? [];
+    lista.push(row.sku);
+    skusPorProduto.set(row.tts_product_id, lista);
+  }
+
   const result: SyncTiktokShopEstoqueResult = { conectado: true, produtos_atualizados: 0, falhas: [] };
   const produtos = [...porProduto.entries()];
   for (let i = 0; i < produtos.length; i++) {
     const [productId, atualizacoes] = produtos[i]!;
     const r = await ttsAtualizarEstoque(productId, atualizacoes, warehouseId, ctx);
+    const skusDoProduto = skusPorProduto.get(productId) ?? [];
     if (r.ok) {
       result.produtos_atualizados += 1;
+      for (const sku of skusDoProduto) {
+        await resolverMlSyncFalha({ sellerId: opts.sellerId, tipo: "estoque_push", sku, canal: "tiktok_shop" });
+      }
     } else {
       result.falhas.push({ tts_product_id: productId, erro: r.erro });
       // Produto excluído/não encontrado no TikTok — remove do mapa e para de tentar
@@ -140,8 +153,21 @@ export async function syncTiktokShopEstoqueSkusSeller(opts: {
           p_seller_id: opts.sellerId,
           p_product_id: productId,
         });
+        for (const sku of skusDoProduto) {
+          await resolverMlSyncFalha({ sellerId: opts.sellerId, tipo: "estoque_push", sku, canal: "tiktok_shop" });
+        }
       } else {
-        console.error("[syncTiktokShopEstoqueSkusSeller] push", opts.sellerId, productId, r.erro);
+        // Mesmo trilho de log/retry/alerta do ML, separado por canal (Fase 6).
+        await registrarMlSyncFalha({
+          orgId: opts.orgId,
+          sellerId: opts.sellerId,
+          fornecedorId: opts.fornecedorId,
+          tipo: "estoque_push",
+          sku: skusDoProduto[0] ?? null,
+          mlItemId: productId,
+          erro: r.erro,
+          canal: "tiktok_shop",
+        });
       }
     }
     if (i + 1 < produtos.length) await sleep(API_PAUSE_MS);

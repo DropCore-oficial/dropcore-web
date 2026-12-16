@@ -18,14 +18,22 @@ import { tiktokShopWebhookSignatureValida } from "@/lib/tiktokShopApiClient";
 import { getTiktokShopAppCredentials } from "@/lib/tiktokShopOAuth";
 import { ingerirPedidoTiktokShopPorSeller } from "@/lib/tiktokShopPedidoIngest";
 import { reconciliarCancelamentoPedidoTiktok } from "@/lib/cancelamentoTiktokReconciliacao";
+import { processarStatusPedidoTiktok } from "@/lib/tiktokShopPostadoSync";
+import { detectarDevolucaoTiktokPorPedido } from "@/lib/tiktokShopDevolucaoDeteccao";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const TYPE_ORDER_STATUS_CHANGE = 1;
+/** Atualização de status de reversão (devolução/reembolso) — tópico 2 do Partner Center. */
+const TYPE_REVERSAL_UPDATE = 2;
 
 const STATUS_QUE_INGEREM = new Set(["AWAITING_SHIPMENT", "PARTIALLY_SHIPPING", "AWAITING_COLLECTION"]);
+
+/** Pacote coletado/entregue — promove o pedido (enviado → aguardando_repasse → entregue)
+ * pelo MESMO núcleo do ML (Fase 6, ver tiktokShopPostadoSync.ts). */
+const STATUS_QUE_PROMOVEM = new Set(["IN_TRANSIT", "DELIVERED", "COMPLETED"]);
 
 async function processarPorShopId(shopId: string, orderId: string, orderStatus: string): Promise<void> {
   try {
@@ -40,9 +48,13 @@ async function processarPorShopId(shopId: string, orderId: string, orderStatus: 
       return;
     }
     // O ingest rebusca o pedido e confere o status real — o status do payload é só o
-    // filtro barato pra não gastar chamada com UNPAID/ON_HOLD/IN_TRANSIT etc.
+    // filtro barato pra não gastar chamada com UNPAID/ON_HOLD etc.
     if (STATUS_QUE_INGEREM.has(orderStatus)) {
       await ingerirPedidoTiktokShopPorSeller({ sellerId: row.seller_id, orderId });
+      return;
+    }
+    if (STATUS_QUE_PROMOVEM.has(orderStatus)) {
+      await processarStatusPedidoTiktok({ sellerId: row.seller_id, orderId });
     }
   } catch (e) {
     console.error("[webhook tiktokshop] erro ao processar:", e);
@@ -85,6 +97,23 @@ export async function POST(req: Request) {
 
   if (body.type === TYPE_ORDER_STATUS_CHANGE && shopId && orderId) {
     after(() => processarPorShopId(shopId, orderId, orderStatus));
+  }
+
+  // Devolução/reembolso (Fase 7): detecta e trava o dinheiro em tempo real — o payload
+  // só aponta o pedido; o detalhe real vem da API de returns com o token do seller.
+  if (body.type === TYPE_REVERSAL_UPDATE && shopId && orderId) {
+    after(async () => {
+      try {
+        const { data } = await supabaseAdmin.rpc("fn_seller_tiktokshop_integracao_por_shop_id", {
+          p_shop_id: shopId,
+        });
+        const row = (Array.isArray(data) ? data[0] : data) as { seller_id?: string; org_id?: string } | null;
+        if (!row?.seller_id || !row.org_id) return;
+        await detectarDevolucaoTiktokPorPedido({ sellerId: row.seller_id, orgId: row.org_id, orderId });
+      } catch (e) {
+        console.error("[webhook tiktokshop] devolucao:", e);
+      }
+    });
   }
 
   return NextResponse.json({ received: true });

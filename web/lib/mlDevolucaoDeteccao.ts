@@ -483,6 +483,9 @@ export async function reavaliarDevolucoesAbertasPorMlUserId(mlUserId: string): P
       .select("id, ml_claim_id, ledger_id, financial_ledger!inner(status, fornecedor_confirmou_recebimento_em, fornecedor_contestou_em)")
       .eq("seller_id", integ.seller_id)
       .not("ledger_id", "is", null)
+      // Registro compartilhado com o TikTok desde a Fase 7 (claim "tts:{return_id}") —
+      // linha do TikTok nunca é consultada na API do ML (seria lixo dos dois lados).
+      .not("ml_claim_id", "like", "tts:%")
       .eq("financial_ledger.status", "EM_DEVOLUCAO");
 
     for (const row of (abertas ?? []) as unknown as Array<{
@@ -519,7 +522,9 @@ export async function verificarEntregasFisicasDevolucao(): Promise<{
   const { data: pendentes, error } = await supabaseAdmin
     .from("seller_ml_devolucoes_detectadas")
     .select("ml_claim_id, seller_id, org_id, ledger_id, fornecedor_id")
-    .not("ledger_id", "is", null);
+    .not("ledger_id", "is", null)
+    // Linha do TikTok (Fase 7) tem desfecho próprio em tiktokShopDevolucaoDeteccao.ts.
+    .not("ml_claim_id", "like", "tts:%");
   if (error) {
     console.error("[verificar-entregas-fisicas-devolucao] erro ao listar pendentes:", error.message);
     return { verificadas: 0, entregasConfirmadas: 0, erros: 1 };
@@ -605,7 +610,9 @@ export async function processarClaimsFechadosDevolucao(): Promise<{
   const { data: pendentes, error } = await supabaseAdmin
     .from("seller_ml_devolucoes_detectadas")
     .select("ml_claim_id, seller_id, org_id, ledger_id, fornecedor_id, pedido_id")
-    .not("ledger_id", "is", null);
+    .not("ledger_id", "is", null)
+    // Linha do TikTok (Fase 7) tem desfecho próprio em tiktokShopDevolucaoDeteccao.ts.
+    .not("ml_claim_id", "like", "tts:%");
   if (error) {
     console.error("[claims-fechados-devolucao] erro ao listar pendentes:", error.message);
     return { verificadas: 0, entregasCarimbadas: 0, vendasMantidas: 0, desfechosDesconhecidos: 0, erros: 1 };

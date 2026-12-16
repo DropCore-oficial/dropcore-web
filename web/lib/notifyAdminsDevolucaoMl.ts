@@ -13,7 +13,8 @@ export async function notifyAdminsDevolucaoMl(params: {
   seller_nome?: string | null;
   pedido_id: string | null;
   ml_claim_id: string;
-  criterio: "repentant" | "sem_evidencia";
+  /** "tts_return" = devolução do TikTok Shop (Fase 7) — mesmo registro/tela, canal outro. */
+  criterio: "repentant" | "sem_evidencia" | "tts_return";
 }): Promise<void> {
   const { data: admins } = await supabaseAdmin
     .from("org_members")
@@ -23,18 +24,21 @@ export async function notifyAdminsDevolucaoMl(params: {
     .is("seller_id", null)
     .in("role_base", ["owner", "admin"]);
 
+  const ehTiktok = params.criterio === "tts_return";
   const motivoCriterio =
     params.criterio === "repentant"
       ? "o próprio Mercado Livre classificou como arrependimento de compra"
-      : "não tem foto/evidência anexada (padrão comum de devolução sem disputa)";
+      : params.criterio === "tts_return"
+        ? "o TikTok Shop registrou um pedido de devolução/reembolso do comprador"
+        : "não tem foto/evidência anexada (padrão comum de devolução sem disputa)";
 
   const rows = (admins ?? [])
     .filter((a): a is { user_id: string } => typeof a.user_id === "string" && a.user_id.length > 0)
     .map((a) => ({
       user_id: a.user_id,
       tipo: TIPO,
-      titulo: "Possível devolução no Mercado Livre",
-      mensagem: `Reclamação ${params.ml_claim_id} do seller${params.seller_nome ? ` ${params.seller_nome}` : ""} parece devolução real — ${motivoCriterio}. Confira em Bloqueios e devoluções.`,
+      titulo: ehTiktok ? "Devolução no TikTok Shop" : "Possível devolução no Mercado Livre",
+      mensagem: `${ehTiktok ? "Devolução" : "Reclamação"} ${params.ml_claim_id} do seller${params.seller_nome ? ` ${params.seller_nome}` : ""} ${ehTiktok ? "foi aberta no TikTok Shop" : "parece devolução real"} — ${motivoCriterio}. Confira em Bloqueios e devoluções.`,
       metadata: { seller_id: params.seller_id, pedido_id: params.pedido_id, ml_claim_id: params.ml_claim_id },
     }));
 

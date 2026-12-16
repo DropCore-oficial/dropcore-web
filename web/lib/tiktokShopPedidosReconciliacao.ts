@@ -9,6 +9,9 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getValidTiktokShopAccessToken, ttsBuscarPedidosRecentes } from "@/lib/tiktokShopApiClient";
 import { ingerirPedidoTiktokShopPorSeller } from "@/lib/tiktokShopPedidoIngest";
+import { processarStatusPedidoTiktok } from "@/lib/tiktokShopPostadoSync";
+import { processarDesfechosDevolucaoTiktok } from "@/lib/tiktokShopDevolucaoDeteccao";
+import { registrarMlSyncFalha } from "@/lib/mlSyncFalhas";
 
 const JANELA_HORAS = 24;
 const MAX_PEDIDOS_POR_SELLER = 50;
@@ -19,6 +22,9 @@ export type TiktokShopReconciliacaoSummary = {
   pedidos_novos: number;
   pedidos_ja_existentes: number;
   falhas: number;
+  /** Rede de segurança do auto-postado (Fase 6) — pedidos promovidos sem o webhook. */
+  promovidos_postado: number;
+  promovidos_entregue: number;
 };
 
 export async function runTiktokShopPedidosReconciliacao(): Promise<TiktokShopReconciliacaoSummary> {
@@ -28,6 +34,8 @@ export async function runTiktokShopPedidosReconciliacao(): Promise<TiktokShopRec
     pedidos_novos: 0,
     pedidos_ja_existentes: 0,
     falhas: 0,
+    promovidos_postado: 0,
+    promovidos_entregue: 0,
   };
 
   const { data, error } = await supabaseAdmin.rpc("fn_seller_tiktokshop_integracoes_conectadas");
@@ -35,7 +43,7 @@ export async function runTiktokShopPedidosReconciliacao(): Promise<TiktokShopRec
     console.error("[tiktokShopPedidosReconciliacao] listar integrações:", error.message);
     return summary;
   }
-  const integracoes = (data ?? []) as Array<{ seller_id: string }>;
+  const integracoes = (data ?? []) as Array<{ seller_id: string; org_id: string }>;
 
   for (const integ of integracoes) {
     summary.sellers_verificados += 1;
@@ -70,6 +78,16 @@ export async function runTiktokShopPedidosReconciliacao(): Promise<TiktokShopRec
           } else {
             summary.falhas += 1;
             console.error(`[tiktokShopPedidosReconciliacao] pedido ${orderId} (seller ${integ.seller_id}):`, resultado.motivo);
+            // Mesmo trilho de log/retry do ML, separado por canal (Fase 6).
+            await registrarMlSyncFalha({
+              orgId: integ.org_id,
+              sellerId: integ.seller_id,
+              fornecedorId: null,
+              tipo: "pedido_ingest",
+              referenciaExterna: orderId,
+              erro: resultado.motivo,
+              canal: "tiktok_shop",
+            });
           }
         } catch (e: unknown) {
           summary.falhas += 1;
@@ -80,6 +98,44 @@ export async function runTiktokShopPedidosReconciliacao(): Promise<TiktokShopRec
       summary.falhas += 1;
       console.error(`[tiktokShopPedidosReconciliacao] seller ${integ.seller_id} excecao:`, e);
     }
+  }
+
+  // Rede de segurança do auto-postado (Fase 6, espelho do pedidosEnviadoAutoPostadoRetry
+  // do ML): pedidos TikTok parados em enviado/aguardando_repasse são conferidos contra o
+  // status real da API — webhook de IN_TRANSIT/DELIVERED perdido não deixa pedido (nem
+  // repasse) travado. 30 min de idade mínima: recém-importado não teve tempo de mudar.
+  try {
+    const corteIdade = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    const { data: pendentes } = await supabaseAdmin
+      .from("pedidos")
+      .select("seller_id, marketplace_numero")
+      .in("status", ["enviado", "aguardando_repasse"])
+      .eq("canal_venda", "tiktok_shop")
+      .eq("e_teste", false)
+      .like("referencia_externa", "tts:%")
+      .lt("criado_em", corteIdade)
+      .order("criado_em", { ascending: true })
+      .limit(100);
+    for (const p of pendentes ?? []) {
+      if (!p.marketplace_numero) continue;
+      try {
+        const r = await processarStatusPedidoTiktok({ sellerId: p.seller_id, orderId: p.marketplace_numero });
+        if (r.ok && r.status === "promovido_postado") summary.promovidos_postado += 1;
+        else if (r.ok && r.status === "promovido_entregue") summary.promovidos_entregue += 1;
+      } catch (e: unknown) {
+        console.error("[tiktokShopPedidosReconciliacao] auto-postado:", p.marketplace_numero, e);
+      }
+    }
+  } catch (e: unknown) {
+    console.error("[tiktokShopPedidosReconciliacao] varredura auto-postado:", e);
+  }
+
+  // Desfechos de devolução (Fase 7): peça chegou carimba a entrega (72h do fornecedor),
+  // devolução negada libera a venda mantida — rede de segurança do webhook tipo 2.
+  try {
+    await processarDesfechosDevolucaoTiktok();
+  } catch (e: unknown) {
+    console.error("[tiktokShopPedidosReconciliacao] desfechos devolucao:", e);
   }
 
   return summary;

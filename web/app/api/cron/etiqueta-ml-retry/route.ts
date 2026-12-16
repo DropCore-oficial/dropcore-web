@@ -12,6 +12,7 @@
 import { NextResponse } from "next/server";
 import { runEtiquetaMlRetry } from "@/lib/etiquetaMlRetry";
 import { runEtiquetaMlRetryFornecedor } from "@/lib/etiquetaMlRetryFornecedor";
+import { runEtiquetaTiktokRetry } from "@/lib/etiquetaTiktokRetry";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const runtime = "nodejs";
@@ -51,8 +52,14 @@ export async function GET(req: Request) {
   }
 
   try {
-    const [result, resultFornecedor] = await Promise.all([runEtiquetaMlRetry(), runEtiquetaMlRetryFornecedor()]);
-    return NextResponse.json({ ok: true, ...result, fornecedor: resultFornecedor });
+    // TikTok Shop no mesmo ritmo/lock (2026-12-16, Fase 5): a etiqueta do TikTok também só
+    // existe via retry — webhook de pedido não avisa quando o documento libera.
+    const [result, resultFornecedor, resultTiktok] = await Promise.all([
+      runEtiquetaMlRetry(),
+      runEtiquetaMlRetryFornecedor(),
+      runEtiquetaTiktokRetry(),
+    ]);
+    return NextResponse.json({ ok: true, ...result, fornecedor: resultFornecedor, tiktok: resultTiktok });
   } catch (e: unknown) {
     console.error("[cron/etiqueta-ml-retry]", e);
     return NextResponse.json(

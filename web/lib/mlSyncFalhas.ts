@@ -7,15 +7,22 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export type MlSyncFalhaTipo = "estoque_push" | "pedido_ingest";
 
+/** Desde 2026-12-16 (Fase 6 TikTok) o trilho é multi-canal: `canal` separa falha do ML e
+ * do TikTok (índice único e resolver também filtram por canal — sucesso num canal nunca
+ * resolve falha do outro). Default "mercado_livre" mantém todo chamador antigo intacto. */
+export type MlSyncFalhaCanal = "mercado_livre" | "tiktok_shop";
+
 export async function registrarMlSyncFalha(opts: {
   orgId: string;
   sellerId: string;
   fornecedorId: string | null;
   tipo: MlSyncFalhaTipo;
   sku?: string | null;
+  /** No TikTok guarda o tts_product_id (coluna ml_item_id é nome histórico). */
   mlItemId?: string | null;
   referenciaExterna?: string | null;
   erro: string;
+  canal?: MlSyncFalhaCanal;
 }): Promise<void> {
   const { error } = await supabaseAdmin.rpc("fn_ml_sync_falha_registrar", {
     p_org_id: opts.orgId,
@@ -26,6 +33,7 @@ export async function registrarMlSyncFalha(opts: {
     p_ml_item_id: opts.mlItemId ?? null,
     p_referencia_externa: opts.referenciaExterna ?? null,
     p_erro: opts.erro.slice(0, 2000),
+    p_canal: opts.canal ?? "mercado_livre",
   });
   if (error) console.error("[registrarMlSyncFalha]", opts.tipo, opts.sellerId, error.message);
 }
@@ -41,6 +49,7 @@ export type MlSyncFalhaPendente = {
   referencia_externa: string | null;
   tentativas: number;
   max_tentativas: number;
+  canal: MlSyncFalhaCanal;
 };
 
 export async function listarMlSyncFalhasPendentes(limit = 50): Promise<MlSyncFalhaPendente[]> {
@@ -72,12 +81,14 @@ export async function resolverMlSyncFalha(opts: {
   tipo: MlSyncFalhaTipo;
   sku?: string | null;
   referenciaExterna?: string | null;
+  canal?: MlSyncFalhaCanal;
 }): Promise<void> {
   const { error } = await supabaseAdmin.rpc("fn_ml_sync_falha_resolver", {
     p_seller_id: opts.sellerId,
     p_tipo: opts.tipo,
     p_sku: opts.sku ?? null,
     p_referencia_externa: opts.referenciaExterna ?? null,
+    p_canal: opts.canal ?? "mercado_livre",
   });
   if (error) console.error("[resolverMlSyncFalha]", opts.tipo, opts.sellerId, error.message);
 }
