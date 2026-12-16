@@ -34,9 +34,16 @@ const HORAS_BACKOFF_PROGRAMADO = 6;
 /** `NOT_PRINTABLE_STATUS` ("shipment status is pending") = envio programado/buffer do ML
  * — a etiqueta ainda NÃO EXISTE por desenho, não é falha (lição DJULIOS 2026-12-08,
  * aplicada ao robô só agora: até então isso gerava alerta falso de "etiqueta não chegou"
- * — e-mails de 11-15/12 — e rate limit). */
+ * — e-mails de 11-15/12 — e rate limit).
+ *
+ * `invoice_pending` NÃO entra aqui, mesmo vindo com o mesmo `cause: NOT_PRINTABLE_STATUS`:
+ * é nota fiscal faltando, que o seller pode emitir a qualquer minuto — tem que seguir o
+ * ritmo normal de 15 min, senão a etiqueta fica presa até 6h depois da nota já emitida
+ * (caso real Smooth Modas 2026-12-16: NF emitida e pedido parado em "nota fiscal pendente"
+ * esperando o backoff). */
 export function isEnvioProgramadoMl(erro: string | null | undefined): boolean {
-  return Boolean(erro?.includes("NOT_PRINTABLE_STATUS"));
+  if (!erro?.includes("NOT_PRINTABLE_STATUS")) return false;
+  return !erro.includes("invoice_pending");
 }
 
 /** Pedido programado só volta pra fila depois do backoff — decide ANTES de chamar a API. */

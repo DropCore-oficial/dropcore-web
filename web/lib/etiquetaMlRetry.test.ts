@@ -19,6 +19,12 @@ import { isEnvioProgramadoMl, deveAguardarProgramado } from "@/lib/etiquetaMlRet
 const ERRO_PROGRAMADO =
   '{"failed_shipments":[{"shipment_id":"48768021400","message":"Shipment 48768021400 status is pending","error_code":"SHPLAB0200","status":400,"retry":false,"cause":"NOT_PRINTABLE_STATUS"}],"status":400,"message":"Shipment Id 48768021400: Shipment 48768021400 status is pending.","causes":["NOT_PRINTABLE_STATUS"]}';
 
+// Erro REAL gravado em produção (pedido Smooth Modas 2000020246393096, 2026-12-16):
+// nota fiscal pendente vem com o MESMO `cause: NOT_PRINTABLE_STATUS` do envio programado —
+// mas não pode cair no backoff de 6h, senão a etiqueta fica presa horas depois da NF emitida.
+const ERRO_NF_PENDENTE =
+  '{"failed_shipments":[{"shipment_id":"48848061434","message":"Shipment 48848061434 status is invoice_pending","error_code":"SHPLAB0200","status":400,"retry":false,"cause":"NOT_PRINTABLE_STATUS"}],"status":400,"message":"Shipment Id 48848061434: Shipment 48848061434 status is invoice_pending.","causes":["NOT_PRINTABLE_STATUS"]}';
+
 const H = 3_600_000;
 const AGORA = Date.parse("2026-12-15T18:00:00Z");
 
@@ -28,6 +34,12 @@ describe("envio programado pelo ML (NOT_PRINTABLE_STATUS)", () => {
     expect(isEnvioProgramadoMl('{"message":"invoice_pending"}')).toBe(false);
     expect(isEnvioProgramadoMl(null)).toBe(false);
     expect(isEnvioProgramadoMl(undefined)).toBe(false);
+  });
+
+  it("nota fiscal pendente REAL (invoice_pending + NOT_PRINTABLE_STATUS) não é programado nem espera backoff", () => {
+    const ha2h = new Date(AGORA - 2 * H).toISOString();
+    expect(isEnvioProgramadoMl(ERRO_NF_PENDENTE)).toBe(false);
+    expect(deveAguardarProgramado(ERRO_NF_PENDENTE, ha2h, AGORA)).toBe(false);
   });
 
   it("dentro do backoff de 6h aguarda; passou de 6h tenta de novo", () => {
