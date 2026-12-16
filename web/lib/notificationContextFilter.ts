@@ -30,6 +30,8 @@ export const NOTIFICATION_TIPOS_POR_CONTEXTO: Record<NotificationPortalContext, 
     "etiqueta_ml_falha",
     "etiqueta_ml_esgotada",
     "auditoria_financeira_alerta",
+    "producao_cancelamentos_alerta",
+    "producao_zero_pedidos_alerta",
   ],
   seller: [
     "ml_sync_falha_recorrente_seller",

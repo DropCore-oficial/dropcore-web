@@ -4442,3 +4442,17 @@ etiqueta_ml_ultimo_erro) suprime o alerta, e `deveAguardarProgramado` aplica bac
 6h (pula o pedido sem gastar chamada de API; summary ganhou `programados_aguardando`).
 Alerta e ritmo de 15 min continuam intactos pra erro de verdade. Testes em
 etiquetaMlRetry.test.ts (com o erro real de produção como fixture).
+
+## Vigia de produção do fluxo de pedidos (2026-12-16)
+
+Fecha os 2 últimos furos da pauta "alerta de erro de produção no celular" (incidentes
+21/11, 23/11 e 24/11): `web/lib/monitorPedidosProducao.ts`, chamado no cron HORÁRIO
+alertas-envio-falhas. (1) `producao_cancelamentos_alerta`: 3+ pedidos
+cancelado/erro_saldo atualizados na última hora (normal ≈ 0,65/dia) — detector do caso
+21/11 (pedido criado e cancelado em seguida, "zero pedido" nunca pegaria). (2)
+`producao_zero_pedidos_alerta`: nenhum pedido novo (e_teste=false) há 20h+ — detector de
+ingestão morta (caso 23/11); janela calibrada pro volume atual (~6/dia → seca de 20h tem
+~1,8% de chance natural), apertar quando o volume crescer. Alerta admins por sino +
+WhatsApp (dropcore_alerta) + e-mail, agrupado, trava de 6h por tipo via
+fn_whatsapp_ultimo_envio. Tipos registrados no contexto admin de
+notificationContextFilter.ts. Testes em monitorPedidosProducao.test.ts.

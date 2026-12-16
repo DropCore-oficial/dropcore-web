@@ -7,6 +7,7 @@
  */
 import { NextResponse } from "next/server";
 import { whatsappAlertaEnvioFalhasAdmins } from "@/lib/notifyAdminsSaudeEnvios";
+import { monitorarPedidosProducao } from "@/lib/monitorPedidosProducao";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +29,11 @@ async function handle(req: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
   const avisados = await whatsappAlertaEnvioFalhasAdmins();
-  return NextResponse.json({ ok: true, admins_avisados: avisados });
+  // Vigia de produção do fluxo de pedidos (2026-12-16): cancelamentos em rajada e
+  // "zero pedido novo há 20h+" — pega a classe dos incidentes de 21/11 e 23/11 em horas,
+  // não em dias. Mesmo ritmo horário deste cron, trava própria de 6h.
+  const producao = await monitorarPedidosProducao();
+  return NextResponse.json({ ok: true, admins_avisados: avisados, producao });
 }
 
 export async function GET(req: Request) {
