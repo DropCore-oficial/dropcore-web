@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { cn } from "@/lib/utils";
 import { DANGER_PREMIUM_TEXT_PRIMARY } from "@/lib/semanticPremium";
+import { TIKTOKSHOP_OAUTH_STATE_PREFIX } from "@/lib/tiktokShopOAuth";
 import { HelpBubble } from "@/components/HelpBubble";
 import { Skeleton } from "@/components/ui/Skeleton";
 
@@ -61,9 +62,13 @@ export function SellerMercadoLivreIntegrationPanel() {
     const url = new URL(window.location.href);
     const code = url.searchParams.get("code");
     const state = url.searchParams.get("state");
+    // Esta página é o redirect do ML E do TikTok Shop — state com prefixo "tts_" é
+    // callback do TikTok (quem consome é o SellerTiktokShopIntegrationPanel), não tentar
+    // trocar no endpoint do ML.
+    const callbackDoTiktok = (state ?? "").startsWith(TIKTOKSHOP_OAUTH_STATE_PREFIX);
 
     async function bootstrap() {
-      if (code && exchangedCode.current !== code) {
+      if (code && !callbackDoTiktok && exchangedCode.current !== code) {
         exchangedCode.current = code;
         const token = await getAccessToken();
         if (token) {

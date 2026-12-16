@@ -3,14 +3,12 @@
 import { SellerNav } from "../SellerNav";
 import { SellerPageHeader } from "@/components/seller/SellerPageHeader";
 import { SellerMercadoLivreIntegrationPanel } from "@/components/seller/SellerMercadoLivreIntegrationPanel";
+import { SellerTiktokShopIntegrationPanel } from "@/components/seller/SellerTiktokShopIntegrationPanel";
 
 // Mesmo card de web/app/seller/gestores-ia-avulso/integracoes/page.tsx, mas em grid de 3
-// colunas iguais (não largura fixa) pra ocupar a largura inteira da tela — só ML fica
-// ativo; Shopee/TikTok Shop aparecem como "Em breve" (sem integração real ainda).
-const MARKETPLACES_EM_BREVE = [
-  { nome: "Shopee", logo: "/brand/marketplaces/shopee.svg" },
-  { nome: "TikTok Shop", logo: "/brand/marketplaces/tiktok-shop.png" },
-];
+// colunas iguais (não largura fixa) pra ocupar a largura inteira da tela — ML e TikTok
+// Shop ativos; Shopee segue "Em breve" (sem integração real ainda).
+const MARKETPLACES_EM_BREVE = [{ nome: "Shopee", logo: "/brand/marketplaces/shopee.svg" }];
 
 export default function SellerIntegracoesMarketplacePage() {
   return (
@@ -22,16 +20,17 @@ export default function SellerIntegracoesMarketplacePage() {
           title="Integrações"
           subtitle={
             <>
-              Conecte o Mercado Livre pra{" "}
+              Conecte seus marketplaces pra{" "}
               <span className="font-medium text-[var(--foreground)]">
-                alimentar os gestores de IA com dado real da sua loja
+                receber pedidos e alimentar os gestores de IA com dado real da sua loja
               </span>
-              . Outros marketplaces chegam em breve.
+              . Outros chegam em breve.
             </>
           }
         />
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
           <SellerMercadoLivreIntegrationPanel />
+          <SellerTiktokShopIntegrationPanel />
           {MARKETPLACES_EM_BREVE.map(({ nome, logo }) => (
             <div
               key={nome}

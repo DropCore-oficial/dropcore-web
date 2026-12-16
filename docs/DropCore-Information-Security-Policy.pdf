@@ -1,0 +1,84 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [7 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Producer (DropCore) >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 4692 >>
+stream
+BT
+/F2 17 Tf 1 0 0 1 60 732.0 Tm (DropCore - Information Security Policy) Tj
+/F1 8.5 Tf 1 0 0 1 60 716.0 Tm (Version 1.0 - Effective December 2026 - Owner: Tiago Silva \(Founder / Data Protection Officer\)) Tj
+/F2 11.5 Tf 1 0 0 1 60 686.0 Tm (1. Purpose and scope) Tj
+/F1 10 Tf 1 0 0 1 60 672.0 Tm (This policy defines the information security program of DropCore \(www.dropcore.com.br\), a Brazilian B2B hub) Tj
+/F1 10 Tf 1 0 0 1 60 658.0 Tm (that connects sellers and suppliers and integrates with marketplace APIs \(Mercado Livre, TikTok Shop\) and) Tj
+/F1 10 Tf 1 0 0 1 60 644.0 Tm (ERP systems. It applies to all systems, data and personnel involved in operating the DropCore platform.) Tj
+/F2 11.5 Tf 1 0 0 1 60 624.0 Tm (2. Data classification and minimization) Tj
+/F1 10 Tf 1 0 0 1 60 610.0 Tm (Customer and order data obtained from marketplace APIs is collected only to fulfill orders and is treated as) Tj
+/F1 10 Tf 1 0 0 1 60 596.0 Tm (confidential. We collect the minimum data necessary for the service. Access tokens and API credentials of) Tj
+/F1 10 Tf 1 0 0 1 60 582.0 Tm (third parties are never stored in plaintext.) Tj
+/F2 11.5 Tf 1 0 0 1 60 562.0 Tm (3. Encryption) Tj
+/F1 10 Tf 1 0 0 1 60 548.0 Tm (All data is encrypted in transit \(TLS 1.2+\) and at rest \(AES-256, managed cloud provider\). Marketplace and) Tj
+/F1 10 Tf 1 0 0 1 60 534.0 Tm (ERP credentials receive an additional application-level encryption layer \(AES-256-GCM\) before being stored,) Tj
+/F1 10 Tf 1 0 0 1 60 520.0 Tm (with keys kept exclusively in server-side environment configuration, outside the codebase.) Tj
+/F2 11.5 Tf 1 0 0 1 60 500.0 Tm (4. Access control) Tj
+/F1 10 Tf 1 0 0 1 60 486.0 Tm (Production data access follows least privilege. Every database table enforces PostgreSQL Row-Level Security;) Tj
+/F1 10 Tf 1 0 0 1 60 472.0 Tm (privileged database functions are SECURITY DEFINER with execution revoked from public roles and granted only) Tj
+/F1 10 Tf 1 0 0 1 60 458.0 Tm (to the backend service role. Secrets are available only to server-side code and are never exposed to) Tj
+/F1 10 Tf 1 0 0 1 60 444.0 Tm (browsers or committed to version control.) Tj
+/F2 11.5 Tf 1 0 0 1 60 424.0 Tm (5. Monitoring and incident response) Tj
+/F1 10 Tf 1 0 0 1 60 410.0 Tm (Production is monitored 24/7 by automated jobs that watch order flow, API failures, message delivery and) Tj
+/F1 10 Tf 1 0 0 1 60 396.0 Tm (financial consistency, alerting the engineering owner through multiple channels \(e-mail, WhatsApp, in-app\).) Tj
+/F1 10 Tf 1 0 0 1 60 382.0 Tm (Incidents are triaged immediately, documented with root cause and corrective actions, and affected parties) Tj
+/F1 10 Tf 1 0 0 1 60 368.0 Tm (are notified when applicable. Suspected personal data breaches are escalated to the DPO) Tj
+/F1 10 Tf 1 0 0 1 60 354.0 Tm (\(oficial.dropcore@gmail.com\) for notification decisions.) Tj
+/F2 11.5 Tf 1 0 0 1 60 334.0 Tm (6. Vulnerability management) Tj
+/F1 10 Tf 1 0 0 1 60 320.0 Tm (Dependencies are kept up to date and database security advisors are reviewed regularly. Every new API route) Tj
+/F1 10 Tf 1 0 0 1 60 306.0 Tm (or database function passes a mandatory security checklist \(least privilege, RLS, revoked public execution,) Tj
+/F1 10 Tf 1 0 0 1 60 292.0 Tm (no plaintext secrets\) before reaching production.) Tj
+/F2 11.5 Tf 1 0 0 1 60 272.0 Tm (7. Endpoint and operational security) Tj
+/F1 10 Tf 1 0 0 1 60 258.0 Tm (Company endpoints are Apple devices with built-in malware protection \(XProtect/Gatekeeper\), screen lock and) Tj
+/F1 10 Tf 1 0 0 1 60 244.0 Tm (automatic OS security updates. Production access requires authenticated accounts.) Tj
+/F2 11.5 Tf 1 0 0 1 60 224.0 Tm (8. Data retention and deletion) Tj
+/F1 10 Tf 1 0 0 1 60 210.0 Tm (Upon termination of a contractual relationship, customer data collected through marketplace APIs is deleted) Tj
+/F1 10 Tf 1 0 0 1 60 196.0 Tm (from the production database within 30 days and expires from encrypted backups under the regular retention) Tj
+/F1 10 Tf 1 0 0 1 60 182.0 Tm (cycle.) Tj
+/F2 11.5 Tf 1 0 0 1 60 162.0 Tm (9. Compliance) Tj
+/F1 10 Tf 1 0 0 1 60 148.0 Tm (DropCore processes personal data in accordance with the Brazilian LGPD \(Lei 13.709/2018\). Our cloud) Tj
+/F1 10 Tf 1 0 0 1 60 134.0 Tm (providers \(Vercel; Supabase on AWS\) hold SOC 2 Type II certifications. The public privacy policy is) Tj
+/F1 10 Tf 1 0 0 1 60 120.0 Tm (available at https://www.dropcore.com.br/privacidade.) Tj
+/F2 11.5 Tf 1 0 0 1 60 100.0 Tm (10. Review) Tj
+/F1 10 Tf 1 0 0 1 60 86.0 Tm (This policy is reviewed at least annually, and whenever a significant architectural or regulatory change) Tj
+/F1 10 Tf 1 0 0 1 60 72.0 Tm (occurs.) Tj
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000157 00000 n 
+0000000227 00000 n 
+0000000302 00000 n 
+0000005046 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+5182
+%%EOF

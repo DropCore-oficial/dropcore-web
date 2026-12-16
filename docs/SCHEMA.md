@@ -4456,3 +4456,36 @@ ingestão morta (caso 23/11); janela calibrada pro volume atual (~6/dia → seca
 WhatsApp (dropcore_alerta) + e-mail, agrupado, trava de 6h por tipo via
 fn_whatsapp_ultimo_envio. Tipos registrados no contexto admin de
 notificationContextFilter.ts. Testes em monitorPedidosProducao.test.ts.
+
+## TikTok Shop — Fase 1: conexão do seller (2026-12-16)
+
+Espelho do trilho ML ("tem que funcionar do mesmo jeito do Mercado Livre"), app
+"DropCore" do Partner Center (app_key `6m8h8tpfidnk1`, service_id `7719784281572820744`,
+redirect `https://www.dropcore.com.br/seller/integracoes-marketplace`). Credenciais em
+`TIKTOKSHOP_APP_KEY`/`TIKTOKSHOP_APP_SECRET` (.env.local + Vercel, nunca commitadas).
+
+**Tabela `seller_tiktokshop_integrations`** (script
+`create-seller-tiktokshop-integrations.sql`): 1 linha por seller (unique seller_id, FK
+cascade), tokens cifrados com `SELLER_ERP_CREDENTIALS_KEY` (sellerErpSecretBox), RLS
+deny-all. Diferenças vs ML: access_token ~7 dias e refresh_token ~30 dias (expirações
+epoch→timestamptz nas DUAS colunas; refresh vencido = reautorizar), `tts_shop_cipher`
+cacheado (obrigatório em toda chamada de loja) e `tts_shop_id` com índice único parcial
+(webhook resolve o seller pela loja).
+
+**RPCs (regra 9, service_role only, revoke de public/anon/authenticated):**
+`fn_seller_tiktokshop_integracao_get` (com tokens, só servidor),
+`_por_shop_id` (caminho do webhook), `_upsert` (callback OAuth),
+`_tokens_update` (refresh automático), `_delete` (desconectar),
+`_status` (card da tela, SEM tokens). Índice: unique(seller_id) da tabela +
+`seller_tiktokshop_integrations_shop_id_key` cobrem todos os WHERE das RPCs.
+
+**Libs:** `tiktokShopOAuth.ts` (link de autorização por service_id + state anti-CSRF com
+prefixo `tts_` — desambigua do callback ML na mesma página; troca/refresh em
+auth.tiktok-shops.com, envelope `{code:0,data}`) e `tiktokShopApiClient.ts`
+(`tiktokShopSign` HMAC-SHA256 `secret+path+params ordenados+body+secret` excluindo
+sign/access_token — testes com vetor fixo em tiktokShopApiClient.test.ts;
+`getValidTiktokShopAccessToken` renova com 30min de folga persistindo via RPC;
+`ttsGet`/`ttsPost` embutem shop_cipher; `ttsBuscarLojasAutorizadas` descobre
+shop_id/cipher pós-OAuth). Formato da assinatura ainda PENDENTE de validação ao vivo
+contra a Ferramenta de teste de API do Partner Center (fazer na Fase 2, antes do
+primeiro seller real).
