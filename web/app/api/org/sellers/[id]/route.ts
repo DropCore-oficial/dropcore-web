@@ -5,7 +5,7 @@ import { uuidNormFornecedor } from "@/lib/applySellerFornecedorIdChange";
 import { clampMensalidadeDiaVencimento } from "@/lib/mensalidadeDiaVencimento";
 import { deleteSellerCascade } from "@/lib/sellerDeleteCascade";
 import { DIAS_JANELA_ESCOLHA_FORNECEDOR } from "@/lib/sellerFornecedorVinculo";
-import { notifyUserEmail } from "@/lib/notifyEmail";
+import { notifySellerLiberacaoAntecipada } from "@/lib/notifySellerLiberacaoAntecipada";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
 function uuidNorm(v: unknown): string | null {
@@ -240,11 +240,10 @@ export async function PATCH(
 
     const sellerUserId = (curRow as Record<string, unknown>).user_id as string | null | undefined;
     if (liberacaoConcedidaAgora && sellerUserId) {
-      await notifyUserEmail({
+      await notifySellerLiberacaoAntecipada({
         userId: sellerUserId,
-        subject: "Você já pode trocar de fornecedor",
-        titulo: "Liberação antecipada concedida",
-        mensagem: `Você foi liberado para trocar ou desvincular do fornecedor atual. Você tem ${DIAS_JANELA_ESCOLHA_FORNECEDOR} dias para escolher — se não agir nesse prazo, o vínculo atual será renovado automaticamente.`,
+        sellerNome: String((curRow as Record<string, unknown>).nome ?? "").trim() || "Seller",
+        diasJanela: DIAS_JANELA_ESCOLHA_FORNECEDOR,
       });
     }
 

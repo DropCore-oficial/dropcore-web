@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { OrgAuthError, requireOwnerForOrgId } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { notifyUserEmail } from "@/lib/notifyEmail";
+import { notifyPermissaoMembroAlterada } from "@/lib/notifyPermissaoMembroAlterada";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
 function jsonNoStore(body: unknown, status = 200) {
@@ -61,36 +61,18 @@ export async function POST(req: Request) {
       detalhes: { role_anterior: roleAnterior ?? null, role_novo: role },
     });
 
-    const ganhouAcessoPrivilegiado =
-      (role === "owner" || role === "admin") && roleAnterior !== "owner" && roleAnterior !== "admin";
-
-    if (ganhouAcessoPrivilegiado) {
-      const { data: owners } = await supabaseAdmin
-        .from("org_members")
-        .select("user_id")
-        .eq("org_id", orgId)
-        .is("fornecedor_id", null)
-        .is("seller_id", null)
-        .in("role_base", ["owner", "admin"])
-        .neq("user_id", actorId);
-
-      if (owners?.length) {
-        const { data: targetUser } = await supabaseAdmin.auth.admin.getUserById(memberId);
-        const targetEmail = targetUser?.user?.email ?? "Um membro";
-        const mensagem = `${targetEmail} foi promovido a ${role === "owner" ? "owner" : "admin"} na sua organização DropCore.`;
-        await Promise.all(
-          owners
-            .filter((o) => o.user_id)
-            .map((o) =>
-              notifyUserEmail({
-                userId: o.user_id as string,
-                subject: "Novo admin/owner na sua organização DropCore",
-                titulo: "Permissão de acesso alterada",
-                mensagem,
-              })
-            )
-        );
-      }
+    // Qualquer mudança de papel (promoção OU rebaixamento) é evento de segurança —
+    // avisa os demais owners/admins (sino + e-mail + WhatsApp) e o próprio membro
+    // (sino + e-mail). Antes só promoção a admin/owner gerava e-mail (2026-12-17).
+    if (roleAnterior !== role) {
+      const { data: targetUser } = await supabaseAdmin.auth.admin.getUserById(memberId);
+      await notifyPermissaoMembroAlterada({
+        orgId,
+        actorUserId: actorId,
+        memberUserId: memberId,
+        memberEmail: targetUser?.user?.email ?? "Um membro",
+        papelNovo: role,
+      });
     }
 
     return jsonNoStore({ ok: true }, 200);

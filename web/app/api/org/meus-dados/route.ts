@@ -1,10 +1,12 @@
 /**
  * GET/PATCH /api/org/meus-dados — telefone de alerta por WhatsApp do próprio colaborador
- * (owner/admin). Mesmo critério do e-mail: telefone cadastrado = recebe, sem opt-in
- * separado (pedido explícito do Sr Stark, 2026-12-04). Nome de exibição e senha continuam
- * só via Supabase Auth direto no front (app/org/meus-dados/page.tsx) — aqui é só o que
- * precisa gravar em org_members (regra inegociável 9 do CLAUDE.md: leitura/escrita nova
- * sempre via RPC).
+ * staff (owner/admin/operacional — operacional incluído em 2026-12-17 a pedido do Sr
+ * Stark: "arruma pros membros do admin adicionar o WhatsApp também"; antes só
+ * owner/admin e a Geovana ficava de fora). Mesmo critério do e-mail: telefone cadastrado
+ * = recebe, sem opt-in separado (pedido explícito do Sr Stark, 2026-12-04). Nome de
+ * exibição e senha continuam só via Supabase Auth direto no front
+ * (app/org/meus-dados/page.tsx) — aqui é só o que precisa gravar em org_members (regra
+ * inegociável 9 do CLAUDE.md: leitura/escrita nova sempre via RPC).
  */
 import { NextResponse } from "next/server";
 import { OrgAuthError, getMe } from "@/lib/apiOrgAuth";
@@ -20,7 +22,7 @@ function jsonNoStore(body: unknown, status = 200) {
 export async function GET(req: Request) {
   try {
     const me = await getMe(req);
-    if (me.role_base !== "owner" && me.role_base !== "admin") {
+    if (me.role_base !== "owner" && me.role_base !== "admin" && me.role_base !== "operacional") {
       return jsonNoStore({ elegivel_whatsapp: false });
     }
 
@@ -44,8 +46,8 @@ export async function GET(req: Request) {
 export async function PATCH(req: Request) {
   try {
     const me = await getMe(req);
-    if (me.role_base !== "owner" && me.role_base !== "admin") {
-      return jsonNoStore({ error: "Alerta por WhatsApp é só pra owner/admin da organização." }, 403);
+    if (me.role_base !== "owner" && me.role_base !== "admin" && me.role_base !== "operacional") {
+      return jsonNoStore({ error: "Alerta por WhatsApp é só pra membros staff da organização." }, 403);
     }
 
     const body = await req.json().catch(() => ({}));

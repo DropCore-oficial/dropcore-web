@@ -4657,3 +4657,26 @@ Decisão do Sr Stark (2026-12-17), duas camadas de propósito distintas:
 - **`notifyEstoqueBaixo`**: seller REMOVIDO dos destinatários (decisão: estoque não é
   dele, quem repõe é o fornecedor; na prática seller nunca recebeu — resolvia via
   `org_members.seller_id`, que tem 0 vínculos).
+
+## Alertas de liberação antecipada + mudança de permissão — 2026-12-17
+
+Retomada dos "alertas mudos" (textos aprovados pelo Sr Stark em 2026-12-17):
+
+- **Liberação antecipada** (`notifySellerLiberacaoAntecipada`): seller recebe sino +
+  e-mail + WhatsApp (template `dropcore_liberacao_antecipada`, UTILITY, params nome +
+  dias) quando o admin concede `fornecedor_desvinculo_liberado`. Antes era só e-mail.
+- **Mudança de papel** (`notifyPermissaoMembroAlterada`, chamada pelo set-role):
+  QUALQUER mudança (antes só promoção a admin/owner) → aviso de segurança pros demais
+  owners/admins (sino tipo `permissao_membro_alterada` + e-mail + WhatsApp template
+  `dropcore_permissao_alterada`, params e-mail do membro + papel) e aviso ao próprio
+  membro (sino tipo `permissao_propria_alterada` + e-mail).
+- **Staff operacional incluído no WhatsApp** (script
+  `fix-whatsapp-staff-operacional-telefone.sql`, APLICADO em produção 2026-12-17):
+  `fn_org_member_telefone_set` e `fn_whatsapp_destinatario_por_user_id` (prioridade 4)
+  aceitam `role_base operacional`; rota/tela "Meus dados" do org liberadas pro
+  operacional cadastrar o próprio telefone. Antes a Geovana (operacional) não conseguia
+  cadastrar nem receberia.
+- Templates novos submetidos na Meta em 2026-12-17 (WABA 4356713827923490):
+  `dropcore_liberacao_antecipada` (id 2372843866801445) e `dropcore_permissao_alterada`
+  (id 1513395350896275) — PENDING na criação; os 4 templates antigos que estavam
+  PENDING desde 2026-12-07 constam todos APPROVED.

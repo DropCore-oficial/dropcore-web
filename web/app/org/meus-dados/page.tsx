@@ -213,8 +213,8 @@ export default function OrgMeusDadosPage() {
           <div className="p-5 sm:p-6">
             <p className="font-medium text-[var(--foreground)]">Alerta por WhatsApp</p>
             <p className="mt-0.5 text-xs text-[var(--muted)]">
-              Alerta administrativo obrigatório (ex.: nota fiscal pendente, sync travado) — todo owner/admin com
-              telefone cadastrado recebe, sem opção de desativar.
+              Alerta administrativo obrigatório (ex.: nota fiscal pendente, sync travado) — todo membro da equipe
+              com telefone cadastrado recebe, sem opção de desativar.
             </p>
             <div className="mt-3 max-w-sm">
               <input
