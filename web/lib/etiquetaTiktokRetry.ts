@@ -101,29 +101,33 @@ export async function runEtiquetaTiktokRetry(): Promise<EtiquetaTiktokRetrySumma
 
     const { pdfBase64, erro: erroEtiqueta } = await ttsBuscarEtiquetaPdf(pedido.marketplace_numero, ctx);
 
-    // SLA de despacho refeito a cada rodada enquanto seguir sem etiqueta (mesmo
-    // best-effort do ML) — nunca derruba o retry principal.
-    try {
-      const prazo = await calcularPrazoDespachoPedido({
-        canalVenda: "tiktok_shop",
-        etiquetaImpressaEm: null,
-        sellerId: pedido.seller_id,
-        marketplaceNumero: pedido.marketplace_numero,
-      });
-      if (prazo) {
-        await supabaseAdmin.from("pedidos").update({ sla_prazo_despacho: prazo.toISOString() }).eq("id", pedido.id);
-      }
-    } catch (e: unknown) {
-      console.error("[etiquetaTiktokRetry] sla_prazo_despacho:", pedido.id, e);
-    }
-
     if (pdfBase64) {
+      const liberadaEm = new Date();
+      // SLA de despacho do TikTok conta da ETIQUETA DISPONÍVEL (2 dias úteis, ver
+      // pedidoSlaDespacho.ts) — só dá pra calcular agora que ela baixou. Corrigido
+      // 2026-12-17: o bloco antigo calculava ANTES de ter etiqueta (etiquetaImpressaEm
+      // null), o que sempre devolve null pro TikTok — código morto, nenhum pedido
+      // ganhava prazo. Best-effort: prazo null nunca segura a etiqueta.
+      let slaPrazoDespacho: string | null = null;
+      try {
+        const prazo = await calcularPrazoDespachoPedido({
+          canalVenda: "tiktok_shop",
+          etiquetaImpressaEm: liberadaEm.toISOString(),
+          sellerId: pedido.seller_id,
+          marketplaceNumero: pedido.marketplace_numero,
+        });
+        slaPrazoDespacho = prazo ? prazo.toISOString() : null;
+      } catch (e: unknown) {
+        console.error("[etiquetaTiktokRetry] sla_prazo_despacho:", pedido.id, e);
+      }
+
       const { error: updateErr } = await supabaseAdmin
         .from("pedidos")
         .update({
           etiqueta_pdf_base64: pdfBase64,
-          etiqueta_liberada_em: new Date().toISOString(),
-          atualizado_em: new Date().toISOString(),
+          etiqueta_liberada_em: liberadaEm.toISOString(),
+          atualizado_em: liberadaEm.toISOString(),
+          ...(slaPrazoDespacho ? { sla_prazo_despacho: slaPrazoDespacho } : {}),
         })
         .eq("id", pedido.id)
         .eq("org_id", pedido.org_id);

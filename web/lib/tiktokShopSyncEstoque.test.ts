@@ -30,7 +30,7 @@ describe("extrairSkusDoProdutoTts", () => {
 });
 
 describe("montarAtualizacoesPorProduto", () => {
-  it("agrupa por produto e aplica a trava de segurança (≤5 vira 0, mesma decisão do ML de 2026-11-24)", () => {
+  it("agrupa por produto e aplica a trava de segurança (≤3 vira 0 — decisão 2026-12-17, antes era ≤5)", () => {
     const porProduto = montarAtualizacoesPorProduto(
       [
         { sku: "CAM-P", tts_product_id: "prod1", tts_sku_id: "s1" },
@@ -39,15 +39,15 @@ describe("montarAtualizacoesPorProduto", () => {
       ],
       new Map([
         ["CAM-P", 12],
-        ["CAM-M", 5], // na trava: anuncia 0 mesmo tendo 5 de verdade
-        ["VEST-G", 6],
+        ["CAM-M", 3], // na trava: anuncia 0 mesmo tendo 3 de verdade
+        ["VEST-G", 4], // 1 acima da trava: anuncia o saldo real (no limite antigo de 5 viraria 0)
       ])
     );
     expect(porProduto.get("prod1")).toEqual([
       { skuId: "s1", quantidade: 12 },
       { skuId: "s2", quantidade: 0 },
     ]);
-    expect(porProduto.get("prod2")).toEqual([{ skuId: "s9", quantidade: 6 }]);
+    expect(porProduto.get("prod2")).toEqual([{ skuId: "s9", quantidade: 4 }]);
   });
 
   it("SKU sem saldo calculado fica de fora (nunca manda undefined pro TikTok); busca por chave upper-case", () => {

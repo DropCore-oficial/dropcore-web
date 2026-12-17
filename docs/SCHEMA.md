@@ -4613,3 +4613,47 @@ automático de propósito**: REFUND concluído sem a peça voltar — no ML a co
 bolso do ML (venda mantida), no TikTok sai do settlement do seller; regra comercial a
 definir pelo Sr Stark, até lá fica EM_DEVOLUCAO pro admin na tela. Formatos de
 return_status PENDENTES de validação na Ferramenta de teste de API.
+
+## Prazo de despacho ("despache até") — SLA visível e funcional — 2026-12-17
+
+Correção da auditoria dos alertas mudos (aprovada pelo Sr Stark em 2026-12-17): nenhum
+pedido ganhava `pedidos.sla_prazo_despacho` desde setembro porque o campo que o código
+lia da API do ML (`estimated_handling_limit` do `/lead_time`) não existe mais na
+resposta — sondado em produção com pedido pendente E postado.
+
+- **Fonte nova do prazo ML**: `GET /shipments/{id}/sla` → `expected_date` (o mesmo
+  "despache até" do painel do seller, com hora de corte da coleta) —
+  `mlBuscarPrazoDespachoSla` em `web/lib/mercadoLivreApiClient.ts`. Preenchido no ingest
+  (`mercadoLivrePedidoIngest`, fluxo normal E placeholder) e refeito a cada rodada do
+  `etiquetaMlRetry` enquanto o pedido seguir sem etiqueta.
+- **`mlBuscarPrevisaoLiberacaoEtiqueta` corrigida**: lê `buffering.date` (quando o ML
+  libera a etiqueta do envio programado) — antes lia o campo extinto e devolvia null
+  sempre (a "previsão de liberação" da tela de Pedidos nunca funcionou).
+- **TikTok**: prazo (2 dias úteis) gravado quando a etiqueta baixa no
+  `etiquetaTiktokRetry` — o bloco antigo calculava antes de existir etiqueta e era
+  código morto.
+- **RPCs** (script `add-sla-prazo-despacho-rpcs-telas-e-estoque-minimo-default.sql`,
+  APLICADO em produção 2026-12-17): `fn_fornecedor_pedidos_lista` e
+  `fn_cd_despacho_lista` devolvem `sla_prazo_despacho` (no CD: MIN() das pernas do
+  pacote + o prazo de cada perna dentro do jsonb `pernas`). DROP+CREATE (RETURNS TABLE
+  mudou), grants preservados (só service_role). Índice do cron já existia
+  (`idx_pedidos_sla_prazo_despacho`, parcial).
+- **Telas**: badge "Despachar até SEX 18/12 · 23:59" (âmbar; vermelho quando vencido) em
+  `fornecedor/pedidos` e `admin/cd` — fonte única `web/lib/prazoDespachoBadge.ts`.
+- **Etiqueta impressa**: carimbo `>>> DESPACHAR ATÉ SEXTA 18/12 23:59 <<<` no bloco de
+  info/tabela de separação (`etiquetaInfoPagePdf.ts`, param `sla_prazo_despacho`) — sai
+  nas duas rotas de impressão (fornecedor etiquetas-combinadas e CD pacotes).
+
+## Estoque mínimo (aviso em 5) + trava de anúncio em 3 — 2026-12-17
+
+Decisão do Sr Stark (2026-12-17), duas camadas de propósito distintas:
+
+- **Aviso (repor)**: `skus.estoque_minimo` — todos os 243 SKUs sem valor receberam 5 e a
+  coluna ganhou `DEFAULT 5` (mesmo script acima). Antes 0/243 tinham mínimo e o alerta
+  `estoque_baixo` era impossível de disparar (últimas notificações: março/2026).
+- **Bloqueio (anuncia 0)**: `ESTOQUE_SEGURANCA_ML_LIMITE` em
+  `web/lib/skuGrupoEstoqueCalculo.ts` desceu de 5 pra 3 (vale ML e TikTok) — fornecedor
+  é avisado com 5, se não repor a trava zera o anúncio com 3.
+- **`notifyEstoqueBaixo`**: seller REMOVIDO dos destinatários (decisão: estoque não é
+  dele, quem repõe é o fornecedor; na prática seller nunca recebeu — resolvia via
+  `org_members.seller_id`, que tem 0 vínculos).

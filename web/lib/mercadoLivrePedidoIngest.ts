@@ -141,6 +141,17 @@ export async function ingerirPedidoMercadoLivrePorSeller(params: {
     .map((oi) => ({ sku: oi.item?.seller_sku ?? null, quantidade: Number(oi.quantity ?? 1) }))
     .filter((it): it is { sku: string; quantidade: number } => !!it.sku);
 
+  // Prazo de despacho real do ML ("despache até", expected_date de /shipments/:id/sla) —
+  // calculado aqui pra TODO pedido nascer com prazo (fluxo normal e placeholder); o cron
+  // etiquetaMlRetry refaz enquanto o pedido seguir sem etiqueta, caso o ML mude a data.
+  // Best-effort: null nunca bloqueia a ingestão da venda.
+  const slaPrazoDespacho = await calcularPrazoDespachoPedido({
+    canalVenda: "mercado_livre",
+    etiquetaImpressaEm: null,
+    sellerId: sellerRow.id,
+    marketplaceNumero: params.orderId,
+  }).catch(() => null);
+
   if (items.length === 0) {
     // Anúncio ainda não tem o SKU do DropCore cadastrado na variação vendida — grava
     // placeholder visível pro seller em vez de descartar (mesmo raciocínio do
@@ -149,12 +160,6 @@ export async function ingerirPedidoMercadoLivrePorSeller(params: {
     // (anuncioSemSkuRetry.ts) tenta promover automaticamente quando o SKU for cadastrado.
     const titulo = orderRes.order.order_items?.[0]?.item?.title?.trim();
     const nomeProduto = titulo || `Produto do Mercado Livre (pedido ${params.orderId})`;
-    const slaPrazoDespacho = await calcularPrazoDespachoPedido({
-      canalVenda: "mercado_livre",
-      etiquetaImpressaEm: null,
-      sellerId: sellerRow.id,
-      marketplaceNumero: params.orderId,
-    }).catch(() => null);
 
     const motivoSeller = `O anúncio "${nomeProduto}" não tem nenhum SKU do DropCore cadastrado nessa variação. Essa venda não gera saldo nem etiqueta automática — cadastre o SKU certo no anúncio pra ela entrar automaticamente.`;
 
@@ -217,6 +222,7 @@ export async function ingerirPedidoMercadoLivrePorSeller(params: {
       plano: sellerRow.plano,
     },
     referencia_externa: `ml:${params.orderId}`,
+    sla_prazo_despacho: slaPrazoDespacho ? slaPrazoDespacho.toISOString() : null,
     items,
     meta: {
       marketplace_numero: params.orderId,

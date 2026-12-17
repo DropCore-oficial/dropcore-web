@@ -81,7 +81,7 @@ export async function POST(req: Request) {
 
     const { data: rows, error: qErr } = await supabaseAdmin
       .from("pedidos")
-      .select("id, seller_id, marketplace_numero, marketplace_pack_id, valor_fornecedor, criado_em, canal_venda, etiqueta_pdf_url, etiqueta_pdf_base64, fornecedor_id")
+      .select("id, seller_id, marketplace_numero, marketplace_pack_id, valor_fornecedor, criado_em, canal_venda, etiqueta_pdf_url, etiqueta_pdf_base64, fornecedor_id, sla_prazo_despacho")
       .eq("org_id", orgId)
       .in("id", ids);
 
@@ -207,6 +207,7 @@ export async function POST(req: Request) {
           valor_fornecedor: Number(row.valor_fornecedor ?? 0),
           criado_em: row.criado_em as string,
           itens: itensDoPacote(id, packId),
+          sla_prazo_despacho: (row.sla_prazo_despacho as string | null) ?? null,
         };
 
         const copied = await merged.copyPages(doc, doc.getPageIndices());

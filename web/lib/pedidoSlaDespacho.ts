@@ -1,12 +1,12 @@
-import { getValidMercadoLivreAccessToken, mlBuscarPrevisaoLiberacaoEtiqueta } from "@/lib/mercadoLivreApiClient";
+import { getValidMercadoLivreAccessToken, mlBuscarPrazoDespachoSla } from "@/lib/mercadoLivreApiClient";
 
 /**
  * SLA de postagem por marketplace (Fase 2 — v1 só calcula/notifica, sem penalidade
  * financeira ainda). Regra de desenho já fechada: o relógio conta a partir da ETIQUETA
  * DISPONÍVEL (`etiqueta_impressa_em`), nunca da criação do pedido — atraso causado pela
  * etiqueta demorar (buffer do próprio ML) não pode virar "culpa do fornecedor". Mercado
- * Livre é exceção: usa o prazo real que a própria API do ML devolve
- * (`estimated_handling_limit`), independente de etiqueta impressa.
+ * Livre é exceção: usa o prazo real que a própria API do ML devolve, independente de
+ * etiqueta impressa.
  *
  * Regras confirmadas com o Sr Stark em 2026-09-24:
  * - Shopee: pedido [na nossa adaptação, etiqueta impressa] até 13h → despachar no mesmo
@@ -16,6 +16,13 @@ import { getValidMercadoLivreAccessToken, mlBuscarPrevisaoLiberacaoEtiqueta } fr
  *   dia útil depois, mesma hora").
  * - TikTok Shop: 2 dias úteis a partir do dia da etiqueta (esse dia não conta como um dos
  *   2), até 23:59:59 do 2º dia útil seguinte. Sábado/domingo/feriado não contam.
+ * - Mercado Livre: prazo real `expected_date` de `GET /shipments/{id}/sla` (com hora de
+ *   corte da coleta de verdade). Corrigido 2026-12-17: o campo antigo
+ *   (`estimated_handling_limit` do /lead_time) não existe mais na resposta da API —
+ *   sondado em produção com pedido pendente e postado — e por isso NENHUM pedido jamais
+ *   ganhou `sla_prazo_despacho` desde setembro. A previsão de liberação da etiqueta
+ *   (buffer/envio programado) é outro conceito: `buffering.date`, ver
+ *   `mlBuscarPrevisaoLiberacaoEtiqueta`.
  */
 
 const TZ = "America/Sao_Paulo";
@@ -200,7 +207,7 @@ export async function calcularPrazoDespachoPedido(params: {
     if (!params.marketplaceNumero) return null;
     const ctx = await getValidMercadoLivreAccessToken(params.sellerId);
     if (!ctx) return null;
-    const iso = await mlBuscarPrevisaoLiberacaoEtiqueta(ctx, params.marketplaceNumero);
+    const iso = await mlBuscarPrazoDespachoSla(ctx, params.marketplaceNumero);
     return iso ? new Date(iso) : null;
   }
 

@@ -58,7 +58,36 @@ type InfoPedidoParams = {
   valor_fornecedor: number;
   criado_em: string;
   itens: ItemInfoEtiqueta[];
+  /** Prazo de despacho do marketplace (`pedidos.sla_prazo_despacho`) — quando presente,
+   * sai carimbado em negrito no bloco de info ("DESPACHAR ATÉ QUINTA 18/12 23:59"),
+   * pedido do Sr Stark 2026-12-17: o "Despachar" nativo da etiqueta do ML é minúsculo e
+   * sem hora, o CD/fornecedor precisa bater o olho e saber o corte real. */
+  sla_prazo_despacho?: string | null;
 };
+
+const DIAS_SEMANA_CARIMBO = ["DOMINGO", "SEGUNDA", "TERÇA", "QUARTA", "QUINTA", "SEXTA", "SÁBADO"] as const;
+
+/** "DESPACHAR ATÉ QUINTA 18/12 23:59" em BRT — null se a data for inválida/ausente. */
+export function formatarCarimboPrazoDespacho(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const fmt = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    weekday: "short",
+  });
+  const partes = fmt.formatToParts(d);
+  const get = (tipo: string) => partes.find((p) => p.type === tipo)?.value ?? "";
+  const diaSemanaIdx = new Date(d.toLocaleString("en-US", { timeZone: "America/Sao_Paulo" })).getDay();
+  const diaSemana = DIAS_SEMANA_CARIMBO[diaSemanaIdx] ?? get("weekday").toUpperCase();
+  const hora = get("hour") === "24" ? "00" : get("hour");
+  return `DESPACHAR ATÉ ${diaSemana} ${get("day")}/${get("month")} ${hora}:${get("minute")}`;
+}
 
 function quebrarLinha(texto: string, font: PDFFont, size: number, larguraMax: number): string[] {
   const palavras = texto.split(/\s+/).filter(Boolean);
@@ -106,6 +135,8 @@ export async function gerarPaginaInfoPedido(params: InfoPedidoParams & { width: 
   });
 
   linha("PRODUTO A SEPARAR", { size: 12, bold: true, gap: 18 });
+  const carimboPrazo = formatarCarimboPrazoDespacho(params.sla_prazo_despacho);
+  if (carimboPrazo) linha(`>>> ${carimboPrazo} <<<`, { size: 10, bold: true, gap: 16 });
   if (params.marketplace_numero) linha(`Pedido: ${params.marketplace_numero}`, { size: 9 });
   linha(`Seller: ${params.seller_nome}`, { size: 9, quebrar: true });
   linha(`Data: ${dataFormatada}  ·  Custo total: R$ ${params.valor_fornecedor.toFixed(2).replace(".", ",")}`, {
@@ -507,6 +538,11 @@ export async function desenharInfoPedidoNaEtiqueta(
   const yInicial = baseConteudo - MARGEM_SEGURANCA_TOPO;
 
   let y = yInicial;
+  const carimboPrazo = formatarCarimboPrazoDespacho(params.sla_prazo_despacho);
+  if (carimboPrazo) {
+    page.drawText(`>>> ${carimboPrazo} <<<`, { x: marginX, y, size: 9, font: fontBold, color: LINE_COLOR });
+    y -= 14;
+  }
   if (params.marketplace_numero) {
     page.drawText(`Pedido ${params.marketplace_numero}`, { x: marginX, y, size: 7.5, font: fontBold, color: LINE_COLOR });
     y -= 13;

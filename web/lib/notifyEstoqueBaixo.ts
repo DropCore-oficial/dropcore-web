@@ -1,6 +1,11 @@
 /**
- * Cria notificação de estoque baixo para o fornecedor e sellers conectados.
+ * Cria notificação de estoque baixo para o FORNECEDOR (quem repõe).
  * Usado quando estoque_atual < estoque_minimo (ao editar produto ou ao debitar via pedido).
+ *
+ * Decisão Sr Stark 2026-12-17: seller NÃO recebe este alerta — o estoque não é dele e
+ * ele não tem o que repor ("não existe isso"). A versão antiga notificava sellers via
+ * org_members.seller_id, que tem 0 vínculos (mesmo bug do WhatsApp mudo de 2026-12-08),
+ * então na prática o seller nunca recebeu mesmo — a remoção só torna isso intencional.
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -20,14 +25,9 @@ export async function notifyEstoqueBaixo(params: {
     qtd === 1
       ? `${produtos[0].nome ?? produtos[0].sku} está com estoque abaixo do mínimo. Reponha para evitar rupturas.`
       : `${qtd} produtos estão com estoque abaixo do mínimo. Verifique e reponha.`;
-  const mensagemSeller =
-    qtd === 1
-      ? `${produtos[0].nome ?? produtos[0].sku} está com estoque abaixo do mínimo no catálogo.`
-      : `${qtd} produtos do seu catálogo estão com estoque abaixo do mínimo.`;
 
   const toInsert: { user_id: string; titulo: string; mensagem: string }[] = [];
 
-  // Fornecedor
   const { data: fornMember } = await supabaseAdmin
     .from("org_members")
     .select("user_id")
@@ -37,28 +37,6 @@ export async function notifyEstoqueBaixo(params: {
     .maybeSingle();
   if (fornMember?.user_id) {
     toInsert.push({ user_id: fornMember.user_id, titulo, mensagem: mensagemForn });
-  }
-
-  // Sellers conectados a este fornecedor
-  const { data: sellers } = await supabaseAdmin
-    .from("sellers")
-    .select("id")
-    .eq("org_id", org_id)
-    .eq("fornecedor_id", fornecedor_id);
-  if (sellers?.length) {
-    const sellerIds = sellers.map((s) => s.id);
-    const { data: sellerMembers } = await supabaseAdmin
-      .from("org_members")
-      .select("user_id")
-      .eq("org_id", org_id)
-      .in("seller_id", sellerIds);
-    const seen = new Set<string>();
-    for (const m of sellerMembers ?? []) {
-      if (m.user_id && !seen.has(m.user_id) && m.user_id !== fornMember?.user_id) {
-        seen.add(m.user_id);
-        toInsert.push({ user_id: m.user_id, titulo, mensagem: mensagemSeller });
-      }
-    }
   }
 
   if (toInsert.length === 0) return;

@@ -9,6 +9,12 @@ import { ModalOverlay } from "@/components/ui/ModalOverlay";
 import { MODAL_PANEL_BODY_CLASS } from "@/lib/modalOverlay";
 import { CD_BAIXA_MOTIVOS, cdBaixaMotivoLabel } from "@/lib/cdBaixaMotivos";
 import { AMBER_PREMIUM_TEXT_PRIMARY } from "@/lib/amberPremium";
+import {
+  PRAZO_DESPACHO_BADGE_CLASS,
+  PRAZO_DESPACHO_VENCIDO_BADGE_CLASS,
+  formatPrazoDespacho,
+  prazoDespachoVencido,
+} from "@/lib/prazoDespachoBadge";
 import { INFO_PREMIUM_TEXT_PRIMARY } from "@/lib/semanticPremium";
 import { IconClipboard, IconClock, IconAjuste, IconEstoqueVazio, IconLock, IconBox, IconPackage, IconArrowRight } from "@/components/seller/Icons";
 import { useDragScroll } from "@/lib/useDragScroll";
@@ -86,6 +92,8 @@ type PacoteDespacho = {
   criado_em: string;
   marketplace_numero_principal: string | null;
   etiqueta_impressa_em: string | null;
+  /** "Despache até" do marketplace — MIN() das pernas do pacote (o corte mais apertado manda). */
+  sla_prazo_despacho?: string | null;
   multi_fornecedor: boolean;
   valor_dropcore_total: number;
   pernas: PacotePerna[];
@@ -1122,6 +1130,22 @@ function PedidosDespacho({
                       <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
                       {badge.label}
                     </span>
+                    {efetivoBucket !== "enviados" && formatPrazoDespacho(pacote.sla_prazo_despacho) ? (
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium",
+                          prazoDespachoVencido(pacote.sla_prazo_despacho!)
+                            ? PRAZO_DESPACHO_VENCIDO_BADGE_CLASS
+                            : PRAZO_DESPACHO_BADGE_CLASS
+                        )}
+                        title="Prazo de despacho do marketplace — depois desse horário o pedido conta como atrasado."
+                      >
+                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+                        {prazoDespachoVencido(pacote.sla_prazo_despacho!)
+                          ? `Despacho atrasado — era ${formatPrazoDespacho(pacote.sla_prazo_despacho)}`
+                          : `Despachar até ${formatPrazoDespacho(pacote.sla_prazo_despacho)}`}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 

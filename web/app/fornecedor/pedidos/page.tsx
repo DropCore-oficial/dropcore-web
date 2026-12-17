@@ -6,6 +6,12 @@ import { supabaseBrowser } from "@/lib/supabaseBrowser";
 import { FornecedorNav } from "../FornecedorNav";
 import { AMBER_PREMIUM_TEXT_PRIMARY } from "@/lib/amberPremium";
 import {
+  PRAZO_DESPACHO_BADGE_CLASS,
+  PRAZO_DESPACHO_VENCIDO_BADGE_CLASS,
+  formatPrazoDespacho,
+  prazoDespachoVencido,
+} from "@/lib/prazoDespachoBadge";
+import {
   DANGER_PREMIUM_SURFACE,
   DANGER_PREMIUM_TEXT_PRIMARY,
 } from "@/lib/semanticPremium";
@@ -97,6 +103,9 @@ const NOTA_FISCAL_TEXT_PRIMARY = "text-red-800 dark:text-red-300";
 // (fn_fornecedor_pedidos_lista); emerald porque é notícia boa, já pode imprimir.
 const ETIQUETA_LIBERADA_BADGE_CLASS = "bg-emerald-100 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300";
 
+// Prazo de despacho do marketplace — badge "Despachar até ..."; fonte única em
+// web/lib/prazoDespachoBadge.ts (mesmo badge na fila de despacho do CD).
+
 type PedidoItem = {
   sku: string;
   quantidade: number;
@@ -132,6 +141,8 @@ type Pedido = {
   tem_etiqueta_oficial?: boolean;
   etiqueta_impressa_em?: string | null;
   etiqueta_liberada_em?: string | null;
+  /** "Despache até" do marketplace (badge de prazo; ML vem da API, outros canais da etiqueta). */
+  sla_prazo_despacho?: string | null;
   canal_venda?: string | null;
   etiqueta_ml_previsao?: string | null;
   ledger_id?: string | null;
@@ -741,6 +752,22 @@ export default function FornecedorPedidosPage() {
                         >
                           <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
                           Etiqueta liberada
+                        </span>
+                      ) : null}
+                      {p.status === "enviado" && formatPrazoDespacho(p.sla_prazo_despacho) ? (
+                        <span
+                          className={cn(
+                            "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium",
+                            prazoDespachoVencido(p.sla_prazo_despacho!)
+                              ? PRAZO_DESPACHO_VENCIDO_BADGE_CLASS
+                              : PRAZO_DESPACHO_BADGE_CLASS
+                          )}
+                          title="Prazo de despacho do marketplace — depois desse horário o pedido conta como atrasado."
+                        >
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden />
+                          {prazoDespachoVencido(p.sla_prazo_despacho!)
+                            ? `Despacho atrasado — era ${formatPrazoDespacho(p.sla_prazo_despacho)}`
+                            : `Despachar até ${formatPrazoDespacho(p.sla_prazo_despacho)}`}
                         </span>
                       ) : null}
                       {operaNoCd ? (

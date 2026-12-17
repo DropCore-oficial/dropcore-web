@@ -2122,11 +2122,30 @@ export async function mlBuscarPrevisaoLiberacaoEtiqueta(
   const order = await mlGet<{ shipping?: { id?: number | string } }>(`/orders/${marketplaceNumero}`, ctx.accessToken);
   const shippingId = order?.shipping?.id;
   if (!shippingId) return null;
-  const lead = await mlGet<{ estimated_handling_limit?: { date?: string } }>(
+  // `buffering.date` = quando o ML libera a etiqueta (envio programado/buffer de
+  // transportadora); só vem preenchido enquanto o envio está em buffer. Corrigido
+  // 2026-12-17: o campo lido antes (`estimated_handling_limit`) não existe mais na
+  // resposta da API — sondado em produção — então esta função sempre devolvia null.
+  const lead = await mlGet<{ buffering?: { date?: string | null } }>(
     `/shipments/${shippingId}/lead_time`,
     ctx.accessToken
   );
-  return lead?.estimated_handling_limit?.date ?? null;
+  return lead?.buffering?.date ?? null;
+}
+
+/** Prazo REAL de despacho do pedido ("despache até"), com a hora de corte da coleta —
+ * `expected_date` de `GET /shipments/{id}/sla`. É o mesmo prazo que o painel do seller
+ * mostra; pode mudar até a véspera (ex.: envio programado ganha nova data quando a
+ * etiqueta libera), por isso quem consome refaz enquanto o pedido segue sem etiqueta. */
+export async function mlBuscarPrazoDespachoSla(
+  ctx: MercadoLivreAuthContext,
+  marketplaceNumero: string
+): Promise<string | null> {
+  const order = await mlGet<{ shipping?: { id?: number | string } }>(`/orders/${marketplaceNumero}`, ctx.accessToken);
+  const shippingId = order?.shipping?.id;
+  if (!shippingId) return null;
+  const sla = await mlGet<{ expected_date?: string | null }>(`/shipments/${shippingId}/sla`, ctx.accessToken);
+  return sla?.expected_date ?? null;
 }
 
 /** Mesmo teto usado pro PDF de etiqueta manual (`MAX_ETIQUETA_PDF_BYTES` em

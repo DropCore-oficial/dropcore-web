@@ -25,6 +25,11 @@ export type SubmitSellerErpPedidoInput = {
   referencia_externa: string | null;
   tracking_codigo?: string | null;
   metodo_envio?: string | null;
+  /** Prazo de despacho do marketplace ("despache até", ver pedidoSlaDespacho.ts) — vem
+   * calculado pelo ingest do canal quando já dá pra saber na entrada (ML busca na API);
+   * canais cujo prazo depende da etiqueta (TikTok) deixam null e o retry de etiqueta
+   * preenche depois. */
+  sla_prazo_despacho?: string | null;
   items: SubmitSellerErpPedidoItem[];
   meta?: {
     nome_produto?: string | null;
@@ -681,6 +686,7 @@ export async function submitSellerErpPedido(
       canal_venda: meta.canal_venda?.trim() || null,
       preco_venda: meta.preco_venda ?? null,
       marketplace_pack_id: meta.marketplace_pack_id?.trim() || null,
+      sla_prazo_despacho: input.sla_prazo_despacho ?? null,
     })
     .select("id, valor_total, criado_em")
     .single();
