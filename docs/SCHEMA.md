@@ -4680,3 +4680,37 @@ Retomada dos "alertas mudos" (textos aprovados pelo Sr Stark em 2026-12-17):
   `dropcore_liberacao_antecipada` (id 2372843866801445) e `dropcore_permissao_alterada`
   (id 1513395350896275) — PENDING na criação; os 4 templates antigos que estavam
   PENDING desde 2026-12-07 constam todos APPROVED.
+
+## KITS — venda de produto composto (lógica UpSeller) — 2026-12-17
+
+Pedido do Sr Stark: seller vender "Kit 2 Camisas" e o sistema abater as 2 peças físicas.
+Convenção de SKU travada com ele: **PREFIXO-KIT-PPPVVV** (DIE-KIT-001001 = kit-produto
+001, variante 001) — bloco do produto muda por kit, bloco da variante por cor/tamanho,
+espelho do SKU físico (DIE001001).
+
+- **`skus.kit_componentes` jsonb** — a receita: `[{"sku":"DIE001001","quantidade":2}]`.
+  NULL = produto físico normal. Kit é linha comum de skus (catálogo, custo, foto), mas:
+  `estoque_minimo = 0` (alerta de repor é do componente) e **estoque_atual é DERIVADO,
+  nunca editar na mão**.
+- **Trigger `trg_skus_kit_estoque_recalc`** (fn_skus_kit_estoque_recalc): qualquer
+  mudança de estoque_atual/estoque_reservado de produto físico recalcula o estoque de
+  todo kit que o referencia: `min(floor((estoque − reservado) ÷ qtd))`. Materializado =
+  telas/syncs ML+TTS/trava ≤3 funcionam sem mudança (kit é um SKU comum pro resto).
+  Kit não dispara recálculo (aninhamento proibido) — sem recursão.
+- **RPC `fn_sku_kit_criar_familia`** (service_role only): cria a família inteira de
+  variantes numa transação; aloca o nº do kit-produto com advisory lock; valida
+  componente ativo/mesmo fornecedor/não-kit; estoque inicial calculado.
+  Rota: POST /api/org/kits (requireOrgPermission "catalogo.editar").
+- **Motor (`submitSellerErpPedido`)**: item com SKU de kit expande nos componentes
+  (`parseKitComponentes`, lib/kitComponentes.ts) ANTES de débito/pedido_itens — etiqueta,
+  devolução, repasse e os tryPromote* só enxergam componentes. Componente sumido ou kit
+  aninhado → placeholder produto_nao_vinculado (racional Galileus). **Decisão v1: valor
+  cobrado = SEMPRE soma dos componentes no preço normal** (preço promocional de kit fica
+  pra v2 — os promotes recomputam do catálogo e perderiam preço escalado).
+- Índices (checklist RPC índice, EXPLAIN conferido: Index Scan):
+  `idx_skus_kit_por_fornecedor` (parcial) e `idx_skus_fornecedor_sku_upper`
+  (fornecedor_id, upper(sku)) — o ux_skus_org_sku não atende upper().
+- Script: `add-kit-componentes-skus-trigger-e-rpc-criar-familia.sql` (APLICADO em
+  produção 2026-12-17; validado ao vivo: família DIE-KIT-001001..004 criada, trigger
+  recalculou 49→48 na venda simulada, depois kits de teste REMOVIDOS — não recriar até
+  o deploy do motor, senão venda de kit debita errado).

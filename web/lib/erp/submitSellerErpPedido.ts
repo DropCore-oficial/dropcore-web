@@ -5,6 +5,7 @@ import { notifyFornecedorPedidoParaPostar } from "@/lib/notifyFornecedorPedidoPa
 import { notifySellerPedidoAtencao } from "@/lib/notifySellerPedidoAtencao";
 import { motivoBloqueioParaPortal, type PedidoBloqueioResponsavel } from "@/lib/pedidoBloqueioResponsavel";
 import { debitarEstoquePedido, reverterEstoquePedido } from "@/lib/order/estoquePedido";
+import { parseKitComponentes } from "@/lib/kitComponentes";
 import { resolveTaxaDropcoreUnit } from "@/lib/order/resolveTaxaDropcore";
 import { dispararSyncEstoqueFornecedorSkus } from "@/lib/fornecedorEstoqueSyncOnChange";
 import { resolverFornecedoresAtivosDoSeller } from "@/lib/sellerFornecedoresCdAtivos";
@@ -339,7 +340,49 @@ export async function submitSellerErpPedido(
   const skuRows: SkuRowResolved[] = [];
 
   const SKU_SELECT =
-    "id, sku, nome_produto, estoque_atual, estoque_minimo, custo_base, custo_dropcore, expedicao_override_linha, fornecedor_id";
+    "id, sku, nome_produto, estoque_atual, estoque_minimo, custo_base, custo_dropcore, expedicao_override_linha, fornecedor_id, kit_componentes";
+
+  type SkuRaw = {
+    id: string;
+    sku: string;
+    nome_produto: string | null;
+    estoque_atual: number | null;
+    estoque_minimo: number | null;
+    custo_base: unknown;
+    custo_dropcore: unknown;
+    fornecedor_id: string;
+    expedicao_override_linha?: string | null;
+    kit_componentes?: unknown;
+  };
+
+  // Itens REAIS da venda depois da expansão de kit (lógica UpSeller, ver
+  // lib/kitComponentes.ts): item com SKU de kit vira N linhas de componentes físicos —
+  // daqui pra baixo o pedido inteiro (débito de estoque, pedido_itens, etiqueta,
+  // devolução) só enxerga componentes. Alinhado 1:1 com skuRows por índice.
+  const itensResolvidos: SubmitSellerErpPedidoItem[] = [];
+
+  const pushLinhaVenda = (skuRaw: SkuRaw, quantidade: number) => {
+    const estoque = Number(skuRaw.estoque_atual ?? 0);
+    if (estoque < quantidade) {
+      pendenteEstoque = true;
+    }
+    const custoBase = toNum(skuRaw.custo_base);
+    const custoDropcore = resolveTaxaDropcoreUnit(custoBase, skuRaw.custo_dropcore);
+    valor_fornecedor += custoBase * quantidade;
+    valor_dropcore += custoDropcore * quantidade;
+    itensResolvidos.push({ sku: skuRaw.sku, quantidade });
+    skuRows.push({
+      id: skuRaw.id,
+      sku: skuRaw.sku,
+      estoque_atual: estoque,
+      estoque_minimo: skuRaw.estoque_minimo != null ? Number(skuRaw.estoque_minimo) : null,
+      nome_produto: skuRaw.nome_produto ?? null,
+      custo_base: custoBase,
+      custo_dropcore: custoDropcore,
+      fornecedor_id: skuRaw.fornecedor_id,
+      expedicao_override_linha: skuRaw.expedicao_override_linha ?? null,
+    });
+  };
 
   for (const item of items) {
     let { data: sku, error: skuErr } = await supabaseAdmin
@@ -416,26 +459,71 @@ export async function submitSellerErpPedido(
       });
     }
 
-    const estoque = Number(sku.estoque_atual ?? 0);
-    if (estoque < item.quantidade) {
-      pendenteEstoque = true;
+    // KIT (lógica UpSeller): SKU com receita expande nos componentes físicos — a venda
+    // de 1 kit de 2 camisas debita 2 camisas, e o kit em si nunca entra em pedido_itens.
+    const receitaKit = parseKitComponentes((sku as SkuRaw).kit_componentes);
+    if (receitaKit) {
+      for (const componente of receitaKit) {
+        const { data: compRow, error: compErr } = await supabaseAdmin
+          .from("skus")
+          .select(SKU_SELECT)
+          .eq("org_id", org_id)
+          .eq("fornecedor_id", (sku as SkuRaw).fornecedor_id)
+          .ilike("sku", componente.sku)
+          .eq("status", "ativo")
+          .maybeSingle();
+        if (compErr) {
+          return {
+            ok: false,
+            error_code: "INTERNAL_ERROR",
+            error_message: `Erro ao buscar componente do kit: ${compErr.message}`,
+            http_status: 500,
+          };
+        }
+        // Componente sumiu do catálogo (desativado depois do kit criado) ou receita
+        // aponta pra outro kit (aninhamento proibido): placeholder visível em vez de
+        // venda fantasma — mesmo racional do incidente Galileus.
+        if (!compRow || parseKitComponentes((compRow as SkuRaw).kit_componentes)) {
+          const motivoSeller = `O kit "${(sku as SkuRaw).sku}" referencia o componente "${componente.sku}", que não está mais disponível no catálogo do fornecedor. Essa venda não gera saldo nem etiqueta automática — avise o suporte pra corrigir a composição do kit.`;
+          return insertPedidoPlaceholder({
+            org_id,
+            seller_id: seller.id,
+            fornecedor_id: fornecedorIdsAtivos[0]!,
+            referencia_externa,
+            tracking_codigo,
+            metodo_envio,
+            meta: {
+              ...meta,
+              nome_produto: meta.nome_produto?.trim() || (sku as SkuRaw).nome_produto || `Kit ${(sku as SkuRaw).sku}`,
+            },
+            valor_fornecedor: 0,
+            valor_dropcore: 0,
+            valor_total: 0,
+            items: [],
+            skuRows: [],
+            status: "produto_nao_vinculado",
+            motivo_bloqueio: motivoSeller,
+            motivo_bloqueio_responsavel: "seller",
+            evento: {
+              tipo: "produto_nao_vinculado",
+              descricao: `Pedido de kit com componente fora do catálogo (kit ${(sku as SkuRaw).sku}, componente ${componente.sku}).`,
+            },
+            notify: (pedido_id) =>
+              notifySellerPedidoAtencao({
+                org_id,
+                seller_id: seller.id,
+                pedido_id,
+                tipo: "produto_nao_vinculado",
+                motivo: motivoSeller,
+              }),
+          });
+        }
+        pushLinhaVenda(compRow as SkuRaw, item.quantidade * componente.quantidade);
+      }
+      continue;
     }
 
-    const custoBase = toNum(sku.custo_base);
-    const custoDropcore = resolveTaxaDropcoreUnit(custoBase, sku.custo_dropcore);
-    valor_fornecedor += custoBase * item.quantidade;
-    valor_dropcore += custoDropcore * item.quantidade;
-    skuRows.push({
-      id: sku.id,
-      sku: sku.sku,
-      estoque_atual: estoque,
-      estoque_minimo: sku.estoque_minimo != null ? Number(sku.estoque_minimo) : null,
-      nome_produto: sku.nome_produto ?? null,
-      custo_base: custoBase,
-      custo_dropcore: custoDropcore,
-      fornecedor_id: (sku as { fornecedor_id: string }).fornecedor_id,
-      expedicao_override_linha: (sku as { expedicao_override_linha?: string | null }).expedicao_override_linha ?? null,
-    });
+    pushLinhaVenda(sku as SkuRaw, item.quantidade);
   }
 
   // Representativo pro resto da função (pedidos.fornecedor_id é 1 coluna só — o split real
@@ -530,7 +618,7 @@ export async function submitSellerErpPedido(
       valor_fornecedor,
       valor_dropcore,
       valor_total,
-      items,
+      items: itensResolvidos,
       skuRows,
       status: "bloqueado",
       motivo_bloqueio: motivo,
@@ -569,7 +657,7 @@ export async function submitSellerErpPedido(
       valor_fornecedor,
       valor_dropcore,
       valor_total,
-      items,
+      items: itensResolvidos,
       skuRows,
       status: "pendente_estoque",
       evento: {
@@ -619,7 +707,7 @@ export async function submitSellerErpPedido(
   }
 
   const debitoEstoque = await debitarEstoquePedido(
-    items.map((item, i) => ({
+    itensResolvidos.map((item, i) => ({
       sku_id: skuRows[i].id,
       sku: skuRows[i].sku,
       quantidade: item.quantidade,
@@ -651,8 +739,8 @@ export async function submitSellerErpPedido(
   };
 
   const produtosAbaixoDoMin: { sku: string; nome?: string }[] = [];
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
+  for (let i = 0; i < itensResolvidos.length; i++) {
+    const item = itensResolvidos[i];
     const sku = skuRows[i];
     const novoEstoque = sku.estoque_atual - item.quantidade;
     if (sku.estoque_minimo != null && novoEstoque < sku.estoque_minimo) {
@@ -740,8 +828,8 @@ export async function submitSellerErpPedido(
     };
   }
 
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
+  for (let i = 0; i < itensResolvidos.length; i++) {
+    const item = itensResolvidos[i];
     const sku = skuRows[i];
     const precoUnit = sku.custo_base + sku.custo_dropcore;
     const valorItem = precoUnit * item.quantidade;
@@ -861,7 +949,7 @@ export async function submitSellerErpPedido(
     pedido_id: pedido.id,
     valor_total: blockResult.valor_total,
     status: blockResult.status,
-    estoque_atual_por_sku: items.map((it, i) => ({
+    estoque_atual_por_sku: itensResolvidos.map((it, i) => ({
       sku: skuRows[i].sku,
       estoque_atual: skuRows[i].estoque_atual - it.quantidade,
     })),

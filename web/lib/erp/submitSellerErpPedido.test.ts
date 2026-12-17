@@ -314,3 +314,174 @@ describe("submitSellerErpPedido — seller do CD sem avulso (fornecedor_id null)
     expect(debitarEstoquePedidoMock).not.toHaveBeenCalled();
   });
 });
+
+describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSeller)", () => {
+  const FORN_DIEGO = "forn-diego";
+  const SELLER_KIT = { id: "seller-kit-1", fornecedor_id: null, plano: "start" };
+
+  const skuCamisaP = {
+    id: "sku-camisa-p",
+    sku: "DIE001001",
+    nome_produto: "Camisa Manga Curta Gola Padre Dunas",
+    estoque_atual: 98,
+    estoque_minimo: 5,
+    custo_base: 29.5,
+    custo_dropcore: 10,
+    expedicao_override_linha: null,
+    fornecedor_id: FORN_DIEGO,
+    kit_componentes: null,
+  };
+
+  const skuKit = {
+    id: "sku-kit-1",
+    sku: "DIE-KIT-001001",
+    nome_produto: "Kit 2 Camisas Dunas",
+    estoque_atual: 49,
+    estoque_minimo: 0,
+    custo_base: 59,
+    custo_dropcore: null,
+    expedicao_override_linha: null,
+    fornecedor_id: FORN_DIEGO,
+    kit_componentes: [{ sku: "DIE001001", quantidade: 2 }],
+  };
+
+  it("vende 1 kit → debita 2 camisas, cobra pelos componentes e o kit nunca vira pedido_item", async () => {
+    const pedidoInserido = { id: "pedido-kit-1", valor_total: 79, criado_em: "2026-12-17T00:00:00Z" };
+    const pedidoItensInseridos: Record<string, unknown>[] = [];
+    fromMock.mockImplementation((tableName: string) => {
+      if (tableName === "seller_fornecedor_vinculos") return thenable([{ fornecedor_id: FORN_DIEGO }]);
+      if (tableName === "skus") return skusTableMock({ "DIE-KIT-001001": skuKit, DIE001001: skuCamisaP });
+      if (tableName === "orgs") return thenable({ plano: "pro" });
+      if (tableName === "pedidos") return thenable(pedidoInserido);
+      if (tableName === "pedido_itens") {
+        return {
+          insert: (row: Record<string, unknown>) => {
+            pedidoItensInseridos.push(row);
+            return Promise.resolve({ error: null });
+          },
+        };
+      }
+      if (tableName === "pedido_eventos") return thenable(null);
+      throw new Error(`tabela inesperada nesse teste: ${tableName}`);
+    });
+    isInadimplenteMock.mockResolvedValue(false);
+    debitarEstoquePedidoMock.mockResolvedValue({ ok: true, debitos: [{ sku_id: skuCamisaP.id, quantidade: 2 }] });
+    executeBlockSaleMock.mockResolvedValue({
+      ok: true,
+      ledger_id: "ledger-kit-1",
+      valor_total: 79,
+      status: "enviado",
+      ciclo_repasse: null,
+    });
+
+    const result = await submitSellerErpPedido({
+      org_id: ORG_ID,
+      seller: SELLER_KIT,
+      referencia_externa: null,
+      items: [{ sku: "DIE-KIT-001001", quantidade: 1 }],
+    });
+
+    expect(result.ok).toBe(true);
+    // Débito de estoque = 2 unidades do COMPONENTE físico, nunca o kit.
+    expect(debitarEstoquePedidoMock).toHaveBeenCalledWith([
+      { sku_id: skuCamisaP.id, sku: "DIE001001", quantidade: 2 },
+    ]);
+    // Financeiro = soma dos componentes (2×29,50 fornecedor + 2×10 taxa).
+    expect(executeBlockSaleMock).toHaveBeenCalledWith(
+      expect.objectContaining({ fornecedor_id: FORN_DIEGO, valor_fornecedor: 59, valor_dropcore: 20 })
+    );
+    // pedido_itens só tem o componente (etiqueta/devolução enxergam 2 camisas).
+    expect(pedidoItensInseridos).toHaveLength(1);
+    expect(pedidoItensInseridos[0]).toMatchObject({ sku_id: skuCamisaP.id, quantidade: 2 });
+  });
+
+  it("venda de 2 kits debita 4 camisas", async () => {
+    const pedidoInserido = { id: "pedido-kit-2", valor_total: 158, criado_em: "2026-12-17T00:00:00Z" };
+    fromMock.mockImplementation((tableName: string) => {
+      if (tableName === "seller_fornecedor_vinculos") return thenable([{ fornecedor_id: FORN_DIEGO }]);
+      if (tableName === "skus") return skusTableMock({ "DIE-KIT-001001": skuKit, DIE001001: skuCamisaP });
+      if (tableName === "orgs") return thenable({ plano: "pro" });
+      if (tableName === "pedidos") return thenable(pedidoInserido);
+      if (tableName === "pedido_itens") return thenable(null);
+      if (tableName === "pedido_eventos") return thenable(null);
+      throw new Error(`tabela inesperada nesse teste: ${tableName}`);
+    });
+    isInadimplenteMock.mockResolvedValue(false);
+    debitarEstoquePedidoMock.mockResolvedValue({ ok: true, debitos: [{ sku_id: skuCamisaP.id, quantidade: 4 }] });
+    executeBlockSaleMock.mockResolvedValue({
+      ok: true,
+      ledger_id: "ledger-kit-2",
+      valor_total: 158,
+      status: "enviado",
+      ciclo_repasse: null,
+    });
+
+    const result = await submitSellerErpPedido({
+      org_id: ORG_ID,
+      seller: SELLER_KIT,
+      referencia_externa: null,
+      items: [{ sku: "DIE-KIT-001001", quantidade: 2 }],
+    });
+
+    expect(result.ok).toBe(true);
+    expect(debitarEstoquePedidoMock).toHaveBeenCalledWith([
+      { sku_id: skuCamisaP.id, sku: "DIE001001", quantidade: 4 },
+    ]);
+    expect(executeBlockSaleMock).toHaveBeenCalledWith(
+      expect.objectContaining({ valor_fornecedor: 118, valor_dropcore: 40 })
+    );
+  });
+
+  it("kit com estoque de componente insuficiente cai em pendente_estoque (não vende fantasma)", async () => {
+    const pedidoPlaceholder = { id: "pedido-kit-3", valor_total: 59 };
+    const camisaQuase = { ...skuCamisaP, estoque_atual: 1 };
+    fromMock.mockImplementation((tableName: string) => {
+      if (tableName === "seller_fornecedor_vinculos") return thenable([{ fornecedor_id: FORN_DIEGO }]);
+      if (tableName === "skus") return skusTableMock({ "DIE-KIT-001001": skuKit, DIE001001: camisaQuase });
+      if (tableName === "pedidos") return thenable(pedidoPlaceholder);
+      if (tableName === "pedido_itens") return thenable(null);
+      if (tableName === "pedido_eventos") return thenable(null);
+      throw new Error(`tabela inesperada nesse teste: ${tableName}`);
+    });
+
+    const result = await submitSellerErpPedido({
+      org_id: ORG_ID,
+      seller: SELLER_KIT,
+      referencia_externa: null,
+      items: [{ sku: "DIE-KIT-001001", quantidade: 1 }],
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.status).toBe("pendente_estoque");
+    }
+    expect(debitarEstoquePedidoMock).not.toHaveBeenCalled();
+    expect(executeBlockSaleMock).not.toHaveBeenCalled();
+  });
+
+  it("kit com componente fora do catálogo vira placeholder produto_nao_vinculado", async () => {
+    const pedidoPlaceholder = { id: "pedido-kit-4", valor_total: 0 };
+    fromMock.mockImplementation((tableName: string) => {
+      if (tableName === "seller_fornecedor_vinculos") return thenable([{ fornecedor_id: FORN_DIEGO }]);
+      if (tableName === "skus") return skusTableMock({ "DIE-KIT-001001": skuKit }); // componente some
+      if (tableName === "pedidos") return thenable(pedidoPlaceholder);
+      if (tableName === "pedido_itens") return thenable(null);
+      if (tableName === "pedido_eventos") return thenable(null);
+      throw new Error(`tabela inesperada nesse teste: ${tableName}`);
+    });
+
+    const result = await submitSellerErpPedido({
+      org_id: ORG_ID,
+      seller: SELLER_KIT,
+      referencia_externa: null,
+      items: [{ sku: "DIE-KIT-001001", quantidade: 1 }],
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.status).toBe("produto_nao_vinculado");
+    }
+    expect(debitarEstoquePedidoMock).not.toHaveBeenCalled();
+    expect(executeBlockSaleMock).not.toHaveBeenCalled();
+  });
+});
