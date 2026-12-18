@@ -175,11 +175,23 @@ export async function middleware(req: NextRequest) {
   const isDeviceAuthApi =
     path === "/api/auth/solicitar-codigo-dispositivo" || path === "/api/auth/confirmar-dispositivo";
 
+  // Exceção pontual (2026-12-18): conta de review do TikTok Shop loga de máquina do
+  // moderador deles, sem acesso ao e-mail que recebe o código — sem isso o moderador
+  // nunca passa dessa tela. Lista de e-mails em env (nunca hardcoded), vazia por padrão.
+  const deviceCheckBypassEmails = (process.env.DEVICE_CHECK_BYPASS_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  const isDeviceCheckBypassed = Boolean(
+    user?.email && deviceCheckBypassEmails.includes(user.email.toLowerCase())
+  );
+
   if (
     (rotasProtegidas || isFornecedorProtegido || isSellerProtegido) &&
     user &&
     !isVerificarDispositivo &&
-    !isDeviceAuthApi
+    !isDeviceAuthApi &&
+    !isDeviceCheckBypassed
   ) {
     const deviceToken = req.cookies.get(DEVICE_COOKIE_NAME)?.value ?? null;
     let trusted = false;
