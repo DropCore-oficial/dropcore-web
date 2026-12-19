@@ -20,11 +20,23 @@ type TiktokShopStatus = {
 
 const BENEFICIOS = ["Vendas entram sozinhas no sistema", "Estoque sincronizado", "Mesmo fluxo do Mercado Livre"];
 
+/**
+ * Logo após o redirect de volta do TikTok a página carrega "fria" e a sessão do
+ * Supabase pode ainda não ter reidratado do storage no exato primeiro tick — sem
+ * retry aqui, getSession() vinha null e o código de autorização (uso único) era
+ * descartado em silêncio, sem nenhum erro pro seller e sem nenhuma linha gravada
+ * em seller_tiktokshop_integrations (achado ao vivo 2026-12-18, 0 conexões desde
+ * o lançamento). Tenta por ~2s antes de desistir.
+ */
 async function getAccessToken(): Promise<string | null> {
-  const {
-    data: { session },
-  } = await supabaseBrowser.auth.getSession();
-  return session?.access_token ?? null;
+  for (let tentativa = 0; tentativa < 5; tentativa++) {
+    const {
+      data: { session },
+    } = await supabaseBrowser.auth.getSession();
+    if (session?.access_token) return session.access_token;
+    if (tentativa < 4) await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return null;
 }
 
 /**
@@ -88,6 +100,8 @@ export function SellerTiktokShopIntegrationPanel() {
           } catch {
             setError("Não foi possível concluir a conexão com o TikTok Shop.");
           }
+        } else {
+          setError("Não foi possível confirmar sua sessão pra concluir a conexão. Clique em Conectar de novo.");
         }
         url.searchParams.delete("code");
         url.searchParams.delete("state");
