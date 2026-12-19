@@ -58,6 +58,13 @@ async function ttsRequest<T>(
   }
 ): Promise<{ ok: true; data: T } | { ok: false; erro: string; code?: number }> {
   const { appKey, appSecret } = getTiktokShopAppCredentials();
+  // DEBUG TEMPORÁRIO 2026-12-19 — remover depois de achar o 106001 (nunca loga o valor
+  // inteiro, só fingerprint parcial pra comparar com o Partner Center sem expor segredo).
+  console.error(
+    "[tiktokShopApiClient][DEBUG fingerprint]",
+    "appKey:", appKey.length, appKey.slice(0, 3) + "..." + appKey.slice(-2),
+    "appSecret:", appSecret.length, appSecret.slice(0, 4) + "..." + appSecret.slice(-4)
+  );
   const query: Record<string, string> = {
     ...(opts.query ?? {}),
     app_key: appKey,
