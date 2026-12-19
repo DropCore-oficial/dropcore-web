@@ -12,8 +12,12 @@ const TTS_AUTH_SERVICE_URL = "https://services.tiktokshop.com/open/authorize";
 const TTS_TOKEN_BASE = "https://auth.tiktok-shops.com";
 
 /** service_id do app DropCore no Partner Center — identificador público (aparece na URL
- * do painel), não é segredo. Env permite trocar sem deploy se um dia houver outro app. */
-const TTS_SERVICE_ID_DEFAULT = "7719784281572820744";
+ * do painel), não é segredo. Env permite trocar sem deploy se um dia houver outro app.
+ * Trocado em 2026-12-19: o app 7719784281572820744 (categoria "Gerenciamento
+ * multicanal") foi rejeitado pelo TikTok na Avaliação de aplicativo por conflitar com o
+ * modelo de dropshipping do DropCore — categoria de serviço é IMUTÁVEL após criado, por
+ * isso um app novo (mesma conta, categoria "Dropshipping") substitui o antigo aqui. */
+const TTS_SERVICE_ID_DEFAULT = "7720841234307139380";
 
 /** Mesmo papel do cookie de state do ML: fecha o CSRF do round-trip de autorização.
  * Prefixo "tts_" no VALOR do state também desambigua do callback do ML, já que a página

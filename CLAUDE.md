@@ -169,6 +169,13 @@ Sempre que criar tabela, alterar RLS, criar função ou query, seguir:
   backend/API route, JAMAIS no front nem commitada.
 - `MERCADOPAGO_ACCESS_TOKEN` e credenciais de Olist/Bling: só no servidor.
 - `.env.local` no `.gitignore`. Nunca hardcodar chave em SQL ou código.
+- **Regra travada (2026-12-19): NUNCA abrir/ler `.env.local`** — nem com `Read`, nem
+  `cat`/`grep`/`sed` via Bash, nem qualquer outro meio. O arquivo tem segredo de
+  produção real (Supabase, Mercado Pago, WhatsApp, TikTok etc.) e não pode aparecer em
+  nenhuma mensagem/transcript. Se precisar saber se uma env var existe ou vale alguma
+  coisa, perguntar ao Sr Stark — nunca abrir o arquivo pra checar sozinho. Se uma env
+  var nova precisar ser adicionada/trocada, dizer o nome e o valor pra ELE colocar no
+  `.env.local` e na Vercel — nunca editar o arquivo diretamente.
 
 ## TypeScript & código
 - Tipagem sempre. Proibido `any`. Gerar e usar os tipos do Supabase.
