@@ -172,7 +172,13 @@ export async function ttsBuscarLojasAutorizadas(
     "/authorization/202309/shops",
     { accessToken }
   );
-  if (!res.ok) return null;
+  if (!res.ok) {
+    // Achado ao vivo 2026-12-18: essa falha virava sempre o mesmo 502 genérico
+    // "não retornou nenhuma loja" tanto pra erro real da API (assinatura, token) quanto
+    // pra shops:[] de verdade — sem logar a mensagem da TikTok não dava pra distinguir.
+    console.error("[tiktokShopApiClient] ttsBuscarLojasAutorizadas falhou:", res.erro, "code:", res.code);
+    return null;
+  }
   return res.data.shops ?? [];
 }
 
