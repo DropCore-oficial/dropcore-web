@@ -18,7 +18,7 @@ type TiktokShopStatus = {
   refresh_token_expires_at: string | null;
 };
 
-const BENEFICIOS = ["Vendas entram sozinhas no sistema", "Estoque sincronizado", "Mesmo fluxo do Mercado Livre"];
+const BENEFICIOS = ["Vendas entram sozinhas no sistema", "Estoque sincronizado", "Etiqueta de envio automática"];
 
 /**
  * Logo após o redirect de volta do TikTok a página carrega "fria" e a sessão do
@@ -163,8 +163,8 @@ export function SellerTiktokShopIntegrationPanel() {
                   onClose={() => setHelpOpen(false)}
                 >
                   <p>
-                    Conecta a sua loja do TikTok Shop pro DropCore receber os pedidos e manter o
-                    estoque sincronizado — o mesmo fluxo que você já usa com o Mercado Livre.
+                    Conecta a sua loja do TikTok Shop pro DropCore receber os pedidos
+                    automaticamente, manter o estoque sincronizado e gerar a etiqueta de envio.
                   </p>
                 </HelpBubble>
               </div>
