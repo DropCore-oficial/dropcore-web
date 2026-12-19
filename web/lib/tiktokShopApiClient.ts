@@ -74,6 +74,15 @@ async function ttsRequest<T>(
   query.sign = tiktokShopSign(appSecret, path, query, bodyJson);
 
   const qs = new URLSearchParams(query).toString();
+  // DEBUG TEMPORÁRIO 2026-12-19 — timestamp/sign não são segredo (sign é hash de saída,
+  // não dá pra reverter pro appSecret); token só fingerprint parcial.
+  console.error(
+    "[tiktokShopApiClient][DEBUG request]",
+    "path:", path,
+    "timestamp:", query.timestamp,
+    "sign:", query.sign,
+    "token:", opts.accessToken.length, opts.accessToken.slice(0, 4) + "..." + opts.accessToken.slice(-4)
+  );
   const res = await fetch(`${TTS_API_BASE}${path}?${qs}`, {
     method,
     headers: {
@@ -84,7 +93,14 @@ async function ttsRequest<T>(
     body: bodyJson,
     cache: "no-store",
   });
-  const json = (await res.json().catch(() => ({}))) as TtsEnvelope<T>;
+  const rawText = await res.text();
+  console.error("[tiktokShopApiClient][DEBUG response]", "status:", res.status, "body:", rawText);
+  let json: TtsEnvelope<T>;
+  try {
+    json = JSON.parse(rawText || "{}") as TtsEnvelope<T>;
+  } catch {
+    json = {};
+  }
   // Envelope padrão: code 0 = sucesso, mesmo esquema do endpoint de token.
   if (!res.ok || json.code !== 0) {
     return {
