@@ -716,6 +716,10 @@ export default function CriarVariantesPage() {
   /** Fotos além da capa (URL ou data URL), por cor — mínimo 3 no total (capa + extras), máximo
    * 7, exigido pro anúncio no Mercado Livre não ficar marcado como "fotos incompletas". */
   const [fotosExtraPorCor, setFotosExtraPorCor] = useState<Record<string, string[]>>({});
+  /** URLs que o navegador não conseguiu carregar (CSP bloqueou host externo, 404, etc.) —
+   * cai pro placeholder em vez de deixar o <img> quebrado sem feedback nenhum. */
+  const [fotosQuebradas, setFotosQuebradas] = useState<Record<string, true>>({});
+  const marcarFotoQuebrada = (url: string) => setFotosQuebradas((p) => (p[url] ? p : { ...p, [url]: true }));
   const [avisoFoto, setAvisoFoto] = useState<string | null>(null);
   /** Aviso fino após aplicar rascunho ao abrir a página (o atalho principal fica em «Meus produtos»). */
   const [avisoRascunhoCarregado, setAvisoRascunhoCarregado] = useState<{
@@ -1261,8 +1265,15 @@ export default function CriarVariantesPage() {
     return (
       <div className="mt-1 flex flex-wrap items-center gap-1">
         {extras.map((url, i) => (
-          <span key={`${ck}-extra-${i}`} className="group relative h-6 w-6 shrink-0 overflow-hidden rounded border border-neutral-200 dark:border-neutral-600">
-            <img src={url} alt="" className="h-full w-full object-cover" />
+          <span key={`${ck}-extra-${i}`} className="group relative h-6 w-6 shrink-0 overflow-hidden rounded border border-neutral-200 bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-800">
+            {fotosQuebradas[url] ? (
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="absolute inset-0 m-auto text-neutral-400">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                <circle cx="12" cy="13" r="3" />
+              </svg>
+            ) : (
+              <img src={url} alt="" className="h-full w-full object-cover" onError={() => marcarFotoQuebrada(url)} />
+            )}
             <button
               type="button"
               onClick={() => removerFotoExtraCor(cor, i)}
@@ -3010,8 +3021,8 @@ export default function CriarVariantesPage() {
                                   className="sr-only"
                                   onChange={(e) => aoEscolherArquivoFotoCor(c.cor, e)}
                                 />
-                                {url ? (
-                                  <img src={url} alt="" className="h-full w-full object-cover" />
+                                {url && !fotosQuebradas[url] ? (
+                                  <img src={url} alt="" className="h-full w-full object-cover" onError={() => marcarFotoQuebrada(url)} />
                                 ) : (
                                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-neutral-400">
                                     <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
@@ -3102,8 +3113,8 @@ export default function CriarVariantesPage() {
                                                   className="sr-only"
                                                   onChange={(e) => aoEscolherArquivoFotoCor(cor, e)}
                                                 />
-                                                {url ? (
-                                                  <img src={url} alt="" className="h-full w-full object-cover" />
+                                                {url && !fotosQuebradas[url] ? (
+                                                  <img src={url} alt="" className="h-full w-full object-cover" onError={() => marcarFotoQuebrada(url)} />
                                                 ) : (
                                                   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-neutral-400 md:h-[22px] md:w-[22px]">
                                                     <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
@@ -3157,8 +3168,8 @@ export default function CriarVariantesPage() {
                                             htmlFor={`foto-cor-${ck}`}
                                             className="flex max-w-full cursor-pointer items-center gap-1 rounded-md py-0.5 md:max-w-[11rem] md:gap-1.5"
                                           >
-                                            {url ? (
-                                              <img src={url} alt="" className="h-7 w-7 shrink-0 rounded border border-neutral-200 object-cover dark:border-neutral-600 md:h-8 md:w-8" />
+                                            {url && !fotosQuebradas[url] ? (
+                                              <img src={url} alt="" className="h-7 w-7 shrink-0 rounded border border-neutral-200 object-cover dark:border-neutral-600 md:h-8 md:w-8" onError={() => marcarFotoQuebrada(url)} />
                                             ) : (
                                               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-dashed border-neutral-200 bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-800 md:h-8 md:w-8">
                                                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-neutral-400">
@@ -3261,8 +3272,8 @@ export default function CriarVariantesPage() {
                                                   className="sr-only"
                                                   onChange={(e) => aoEscolherArquivoFotoCor(cor, e)}
                                                 />
-                                                {url ? (
-                                                  <img src={url} alt="" className="h-full w-full object-cover" />
+                                                {url && !fotosQuebradas[url] ? (
+                                                  <img src={url} alt="" className="h-full w-full object-cover" onError={() => marcarFotoQuebrada(url)} />
                                                 ) : (
                                                   <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-neutral-400">
                                                     <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />

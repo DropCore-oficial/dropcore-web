@@ -370,11 +370,15 @@ export async function POST(req: Request) {
     const prefixo = iniciaisFromNome(forn?.nome);
 
     // Multivariante usa blocos 001+ (bloco 000 reservado para produto único)
+    // Exclui SKUs de kit (prefixo+"KIT"+...) da busca: "K" ordena depois de dígito,
+    // então CONKIT001005 viraria o "maior" SKU na ordenação e quebraria o regex abaixo,
+    // travando o bloco sempre em 1 e colidindo com um SKU já existente.
     const { data: maxRow } = await supabaseAdmin
       .from("skus")
       .select("sku")
       .eq("org_id", ctx.org_id)
       .like("sku", `${prefixo}%`)
+      .not("sku", "ilike", `${prefixo}KIT%`)
       .order("sku", { ascending: false })
       .limit(1)
       .maybeSingle();
