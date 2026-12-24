@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { toTitleCase } from "@/lib/formatText";
 import { orgErrorHttpStatus, requireMePermission } from "@/lib/apiOrgAuth";
+import { camposCompartilhadosTocados } from "@/lib/skuCamposCompartilhados";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,7 +41,7 @@ export async function PATCH(req: Request) {
       "altura_cm",
     ] as const;
 
-    const clean: any = {};
+    const clean: Record<string, unknown> = {};
     const textFields = ["nome_produto", "categoria", "cor", "tamanho", "dimensoes_pacote"] as const;
     const numFields = ["comprimento_cm", "largura_cm", "altura_cm"] as const;
     for (const k of allowed) {
@@ -67,6 +68,16 @@ export async function PATCH(req: Request) {
       .eq("org_id", org_id);
 
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+    // Categoria/dimensões são da família inteira — propaga pro pai + irmãos do bloco.
+    const compartilhados = camposCompartilhadosTocados(clean);
+    if (compartilhados.length > 0) {
+      await supabase.rpc("fn_sku_propagar_campos_compartilhados", {
+        p_org_id: org_id,
+        p_sku_id: id,
+        p_campos: compartilhados,
+      });
+    }
 
     return NextResponse.json({ ok: true });
   } catch (e: unknown) {

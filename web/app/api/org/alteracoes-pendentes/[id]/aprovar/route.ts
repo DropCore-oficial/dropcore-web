@@ -9,6 +9,7 @@ import { notifyEstoqueBaixo } from "@/lib/notifyEstoqueBaixo";
 import { upsertProdutoTabelaMedidas } from "@/lib/produtoTabelaMedidasDb";
 import { grupoKeyFromSkuString } from "@/lib/skuGrupoEstoqueCalculo";
 import { dispararSyncEstoqueFornecedorGrupo } from "@/lib/fornecedorEstoqueSyncOnChange";
+import { camposCompartilhadosTocados } from "@/lib/skuCamposCompartilhados";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -195,6 +196,17 @@ export async function POST(
         .single();
 
       if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
+
+      // Campo compartilhado aprovado vale pra família inteira (pai + irmãos), não só
+      // pra linha da pendência — mesma regra do PATCH direto do admin.
+      const compartilhados = camposCompartilhadosTocados(clean);
+      if (compartilhados.length > 0) {
+        await supabaseAdmin.rpc("fn_sku_propagar_campos_compartilhados", {
+          p_org_id: org_id,
+          p_sku_id: alteracao.sku_id,
+          p_campos: compartilhados,
+        });
+      }
 
       const atualizaEstoque = "estoque_atual" in clean || "estoque_minimo" in clean;
       if (atualizaEstoque && skuAtual) {

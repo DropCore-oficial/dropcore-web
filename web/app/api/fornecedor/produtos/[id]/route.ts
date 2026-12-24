@@ -13,6 +13,7 @@ import { dispararSyncEstoqueFornecedorSkus } from "@/lib/fornecedorEstoqueSyncOn
 import { PESO_KG_MIN_PLAUSIVEL } from "@/lib/skuPesoPlausivel";
 import { parseDataImageUrl, BUCKET_PRODUTO_IMAGENS } from "@/lib/fornecedorImagemDataUrl";
 import { optimizeImageBuffer } from "@/lib/imageOptimize";
+import { camposCompartilhadosTocados } from "@/lib/skuCamposCompartilhados";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -259,16 +260,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         .eq("org_id", ctx.org_id);
       if (pubErr) return NextResponse.json({ error: pubErr.message }, { status: 500 });
 
-      const skuU = String(sku.sku ?? "").trim().toUpperCase();
-      const paiSku = skuPaiDoBloco(skuU);
-      if (paiSku !== skuU) {
-        await supabaseAdmin
-          .from("skus")
-          .update({ detalhes_produto_json: mergedDetalhes })
-          .eq("org_id", ctx.org_id)
-          .eq("fornecedor_id", ctx.fornecedor_id)
-          .eq("sku", paiSku);
-      }
+      // Família inteira (pai + irmãos) recebe o mesmo json — antes só copiava filho→pai e
+      // os irmãos ficavam defasados (caso real Consenso: kit referenciando filho sem
+      // categoria ML). A RPC preserva o nome_produto de cada destino dentro do json.
+      await supabaseAdmin.rpc("fn_sku_propagar_campos_compartilhados", {
+        p_org_id: ctx.org_id,
+        p_sku_id: skuId,
+        p_campos: ["detalhes_produto_json"],
+      });
       delete dadosPropostos.detalhes_produto_json;
       detalhesPublicados = true;
     }
@@ -301,6 +300,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         .eq("id", skuId)
         .eq("org_id", ctx.org_id);
       if (updErr) return NextResponse.json({ error: updErr.message }, { status: 500 });
+
+      const compartilhados = camposCompartilhadosTocados(dadosPropostos);
+      if (compartilhados.length > 0) {
+        await supabaseAdmin.rpc("fn_sku_propagar_campos_compartilhados", {
+          p_org_id: ctx.org_id,
+          p_sku_id: skuId,
+          p_campos: compartilhados,
+        });
+      }
 
       const { data: skuAtualAdmin } = await supabaseAdmin
         .from("skus")

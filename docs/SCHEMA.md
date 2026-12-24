@@ -4714,3 +4714,55 @@ espelho do SKU físico (DIE001001).
   produção 2026-12-17; validado ao vivo: família DIE-KIT-001001..004 criada, trigger
   recalculou 49→48 na venda simulada, depois kits de teste REMOVIDOS — não recriar até
   o deploy do motor, senão venda de kit debita errado).
+
+### Correção kits 2026-12-17 (mesma data): pai + SKU sem hífen
+
+Formato DIE-KIT-001001 quebrava o agrupador das telas (regex `^[A-Z]+\d{3}\d{3}$` no
+paiKey) — cada variante virava card solto. **Convenção FINAL: PREFIXOKITpppvvv, ex
+DIEKIT001001, pai DIEKIT001000** (sem cor/tamanho, criado pela RPC junto com os filhos;
+receita do pai aponta pro pai físico DIE001000 quando existir). Script corretivo
+`fix-fn-sku-kit-criar-familia-pai-e-sku-sem-hifen.sql` APLICADO; kits DIE-KIT-001%
+antigos deletados e família recriada: DIEKIT001000..004 (Diego, Kit 2 Camisas Dunas).
+
+## Propagação de campos compartilhados entre variantes da família (2026-12-24)
+
+Bug sistêmico fechado (caso real Consenso/Diego): editar descrição, categoria ML,
+fiscal ou dimensão numa variante só atualizava AQUELA linha de `skus` — pai e irmãos
+ficavam defasados ("filho pobre"), e kit criado referenciando um filho pobre herdava
+dado incompleto. Além da edição, `grupo-adicionar-variantes` criava filho novo herdando
+só 8 campos do pai (sem categoria/marca/fiscal/`detalhes_produto_json`/data) — era a
+fábrica do problema, confirmada nos dados (DJU001049+, DJU003017+, LAR002006+ etc.).
+
+- **RPC `fn_sku_propagar_campos_compartilhados(p_org_id uuid, p_sku_id uuid, p_campos
+  text[])`** (service_role only, SECURITY DEFINER, search_path=public): copia da linha
+  JÁ GRAVADA pros irmãos (mesmo fornecedor, mesmo prefixo de SKU menos 3 dígitos, mesmo
+  comprimento) SOMENTE os campos pedidos em `p_campos`, filtrados por whitelist interna:
+  descricao, marca, categoria, ncm, origem, cest, cfop, comprimento/largura/altura_cm,
+  peso_kg, peso_liquido/bruto_kg, dimensoes_pacote, data_lancamento,
+  expedicao_override_linha, detalhes_produto_json. Proteções: json propagado preserva
+  `infoBasica.nomeProduto` de cada destino; fonte com json NULL não apaga o json dos
+  irmãos; SKU fora de `^[A-Z]+[0-9]{6}$` → no-op. **Fora da lista de propósito:**
+  `nome_produto` (título pode divergir por variante) e `link_fotos` (por design só o
+  pai guarda o link da pasta — filhos nascem null em toda rota de criação).
+- **Chamada por** (interseção calculada com `lib/skuCamposCompartilhados.ts`, mesma
+  whitelist — defesa em profundidade): `app/api/fornecedor/produtos/[id]/route.ts`
+  (branch admin + publicação do `detalhes_produto_json`, que substituiu a antiga cópia
+  manual filho→pai), `app/api/org/alteracoes-pendentes/[id]/aprovar/route.ts` e
+  `app/api/org/catalogo/search/update/route.ts`. `update-grupo` já propagava via
+  `.like` (mantido); `bulk-update`/import tocam campos por variante ou são ferramenta
+  em massa com planilha como fonte (fora, intencional).
+- **`grupo-adicionar-variantes`**: INSERT agora herda o conjunto COMPLETO de campos
+  compartilhados do pai (variante nova não nasce mais pobre).
+- **Índice novo `idx_skus_fornecedor_sku_upper_pattern`** (fornecedor_id, upper(sku)
+  text_pattern_ops): o LIKE de prefixo não aproveitava btree em collation linguística
+  (EXPLAIN 2026-12-24: LIKE caía em Filter) — com o novo, Index Cond
+  `~>=~ 'CON001' AND ~<~ 'CON002'`. Checklist RPC índice conferido de verdade.
+- **Backfills executados em produção 2026-12-24**: null-only filho←pai (86 linhas,
+  `backfill-variantes-null-herdar-do-pai.sql` — coalesce, nunca sobrescreve não-null);
+  re-execução do backfill de kits (kits do Consenso herdaram do componente curado);
+  patch pontual explícito descricao CON001000→CON001001..005 (valor não-null genérico,
+  decisão do Sr Stark).
+- **Limitação consciente (possível fase 2)**: editar dimensões/peso do produto físico
+  NÃO recalcula os kits que o referenciam (kit guarda dimensões escaladas da criação).
+- Scripts: `fn-sku-propagar-campos-compartilhados.sql` (APLICADO) e
+  `backfill-variantes-null-herdar-do-pai.sql` (EXECUTADO).

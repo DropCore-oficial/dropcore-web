@@ -74,7 +74,9 @@ export async function POST(req: Request) {
 
     const { data: skus, error: listErr } = await supabaseAdmin
       .from("skus")
-      .select("id, sku, cor, tamanho, nome_produto, descricao, link_fotos, comprimento_cm, largura_cm, altura_cm, estoque_atual, estoque_minimo, custo_base, peso_kg, custo_dropcore")
+      .select(
+        "id, sku, cor, tamanho, nome_produto, descricao, link_fotos, comprimento_cm, largura_cm, altura_cm, estoque_atual, estoque_minimo, custo_base, peso_kg, custo_dropcore, categoria, marca, ncm, origem, cest, cfop, peso_liquido_kg, peso_bruto_kg, dimensoes_pacote, data_lancamento, expedicao_override_linha, detalhes_produto_json"
+      )
       .eq("org_id", ctx.org_id)
       .eq("fornecedor_id", ctx.fornecedor_id)
       .like("sku", `${prefix}${bloco}%`);
@@ -143,6 +145,21 @@ export async function POST(req: Request) {
         custo_base: pai.custo_base,
         custo_dropcore: pai.custo_dropcore,
         peso_kg: pai.peso_kg,
+        // Herança COMPLETA dos campos compartilhados — antes a variante adicionada depois
+        // nascia sem categoria/fiscal/categoria ML ("filho pobre", caso real Consenso) e o
+        // kit que a referenciasse herdava dado incompleto.
+        categoria: pai.categoria ?? null,
+        marca: pai.marca ?? null,
+        ncm: pai.ncm ?? null,
+        origem: pai.origem ?? null,
+        cest: pai.cest ?? null,
+        cfop: pai.cfop ?? null,
+        peso_liquido_kg: pai.peso_liquido_kg,
+        peso_bruto_kg: pai.peso_bruto_kg,
+        dimensoes_pacote: pai.dimensoes_pacote ?? null,
+        data_lancamento: pai.data_lancamento ?? null,
+        expedicao_override_linha: pai.expedicao_override_linha ?? null,
+        detalhes_produto_json: pai.detalhes_produto_json ?? null,
       });
     }
 
