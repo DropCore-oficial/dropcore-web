@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   expandirEquivalenciaMl,
+  formatarEquivalenciaExibicao,
   parseEquivalenciasRecord,
   tamanhoPrecisaEquivalencia,
 } from "@/lib/equivalenciaTamanhoMl";
@@ -15,6 +16,19 @@ describe("expandirEquivalenciaMl", () => {
   it("lista separada por vírgula/espaço", () => {
     expect(expandirEquivalenciaMl("P, M, G")).toEqual(["P", "M", "G"]);
     expect(expandirEquivalenciaMl("M")).toEqual(["M"]);
+  });
+
+  it("fornecedor sem separador: PGG vira faixa, PMG vira lista (feedback real 25/12)", () => {
+    expect(expandirEquivalenciaMl("PGG")).toEqual(["P", "M", "G", "GG"]);
+    expect(expandirEquivalenciaMl("pgg")).toEqual(["P", "M", "G", "GG"]);
+    expect(expandirEquivalenciaMl("P GG")).toEqual(["P", "M", "G", "GG"]);
+    expect(expandirEquivalenciaMl("PMG")).toEqual(["P", "M", "G"]);
+  });
+
+  it("formatarEquivalenciaExibicao auto-corrige o campo", () => {
+    expect(formatarEquivalenciaExibicao("PGG")).toBe("P-GG");
+    expect(formatarEquivalenciaExibicao("p, m, g")).toBe("P, M, G");
+    expect(formatarEquivalenciaExibicao("40")).toBe("40");
   });
 
   it("vazio → []", () => {

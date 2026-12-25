@@ -14,36 +14,85 @@ function normToken(s: string): string {
   return s.trim().toUpperCase();
 }
 
+function ehLetraCanonica(t: string): boolean {
+  return ORDEM_LETRAS.includes(t as (typeof ORDEM_LETRAS)[number]);
+}
+
+/** Quebra uma string SEM separador em letras canônicas ("PGG" → ["P","GG"]) —
+ * guloso maior-primeiro. null quando algum pedaço não é letra conhecida. */
+function tokenizarLetrasColadas(s: string): string[] | null {
+  const ordenadas = [...ORDEM_LETRAS].sort((a, b) => b.length - a.length);
+  const up = s.toUpperCase();
+  const out: string[] = [];
+  let i = 0;
+  while (i < up.length) {
+    const m = ordenadas.find((l) => up.startsWith(l, i));
+    if (!m) return null;
+    out.push(m);
+    i += m.length;
+  }
+  return out.length > 0 ? out : null;
+}
+
+/** Tokens do texto digitado, tolerante a fornecedor sem separador: "P-GG", "P a GG",
+ * "P, M, G", "P GG" e até "PGG" (colado) viram tokens de letra. Token que não é letra
+ * canônica (ex. "40") é mantido como veio. */
+function tokensDaEquivalencia(s: string): string[] {
+  const out: string[] = [];
+  for (const parte of s.split(/[,;/\s\-–—]+/)) {
+    const t = normToken(parte.replace(/\bat[eé]\b|\ba\b/gi, " ").trim());
+    if (!t) continue;
+    if (ehLetraCanonica(t)) {
+      if (!out.includes(t)) out.push(t);
+      continue;
+    }
+    const colados = tokenizarLetrasColadas(t);
+    if (colados) {
+      for (const c of colados) if (!out.includes(c)) out.push(c);
+    } else if (!out.includes(t)) {
+      out.push(t);
+    }
+  }
+  return out;
+}
+
 /**
- * Expande o texto digitado em lista de tamanhos-letra:
- * - "P-GG" / "P a GG" / "P até GG" → faixa na ordem canônica → ["P","M","G","GG"]
- * - "P, M, G" / "P;M;G" → lista → ["P","M","G"]
+ * Expande o texto digitado em lista de tamanhos-letra, à prova de fornecedor sem
+ * separador (feedback do Sr Stark 2026-12-25: "PGG" tem que funcionar como "P-GG"):
+ * - "P-GG" / "P a GG" / "P GG" / "PGG" → faixa na ordem canônica → ["P","M","G","GG"]
+ * - "P, M, G" / "PMG" → lista → ["P","M","G"]
  * - "M" → ["M"]
- * Token fora da ordem canônica é mantido como veio (a publicação ainda valida contra
- * a lista aceita pela categoria). Vazio/null → [].
+ * Regra: EXATAMENTE 2 letras canônicas = FAIXA (expande o meio); 1 ou 3+ = lista
+ * literal. Token fora da ordem canônica é mantido como veio (a publicação ainda
+ * valida contra a lista aceita pela categoria). Vazio/null → [].
  */
 export function expandirEquivalenciaMl(raw: string | null | undefined): string[] {
   const s = (raw ?? "").trim();
   if (!s) return [];
-
-  const faixa = s.match(/^\s*([A-Za-z]{1,3})\s*(?:-|–|—|\bat[eé]\b|\ba\b)\s*([A-Za-z]{1,3})\s*$/i);
-  if (faixa) {
-    const de = normToken(faixa[1]);
-    const ate = normToken(faixa[2]);
-    const i = ORDEM_LETRAS.indexOf(de as (typeof ORDEM_LETRAS)[number]);
-    const j = ORDEM_LETRAS.indexOf(ate as (typeof ORDEM_LETRAS)[number]);
-    if (i >= 0 && j >= 0) {
-      const [a, b] = i <= j ? [i, j] : [j, i];
-      return ORDEM_LETRAS.slice(a, b + 1).map(String);
-    }
+  const tokens = tokensDaEquivalencia(s);
+  if (tokens.length === 2 && tokens.every(ehLetraCanonica)) {
+    const i = ORDEM_LETRAS.indexOf(tokens[0] as (typeof ORDEM_LETRAS)[number]);
+    const j = ORDEM_LETRAS.indexOf(tokens[1] as (typeof ORDEM_LETRAS)[number]);
+    const [a, b] = i <= j ? [i, j] : [j, i];
+    return ORDEM_LETRAS.slice(a, b + 1).map(String);
   }
+  return tokens;
+}
 
-  const out: string[] = [];
-  for (const parte of s.split(/[,;/\s]+/)) {
-    const t = normToken(parte);
-    if (t && !out.includes(t)) out.push(t);
+/** Reescreve o texto digitado no formato canônico pro campo se auto-corrigir no blur:
+ * "PGG"/"p gg" → "P-GG"; "PMG" → "P, M, G"; não-letra fica como veio. */
+export function formatarEquivalenciaExibicao(raw: string | null | undefined): string {
+  const s = (raw ?? "").trim();
+  if (!s) return "";
+  const tokens = tokensDaEquivalencia(s);
+  if (tokens.length === 0) return s;
+  if (tokens.length === 2 && tokens.every(ehLetraCanonica)) {
+    const i = ORDEM_LETRAS.indexOf(tokens[0] as (typeof ORDEM_LETRAS)[number]);
+    const j = ORDEM_LETRAS.indexOf(tokens[1] as (typeof ORDEM_LETRAS)[number]);
+    const [a, b] = i <= j ? [i, j] : [j, i];
+    return `${ORDEM_LETRAS[a]}-${ORDEM_LETRAS[b]}`;
   }
-  return out;
+  return tokens.join(", ");
 }
 
 /** Normaliza o mapa { TAMANHO: "texto digitado" } vindo de payload/banco — guarda o

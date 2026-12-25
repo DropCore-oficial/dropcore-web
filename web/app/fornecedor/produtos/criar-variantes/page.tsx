@@ -15,7 +15,7 @@ import {
 } from "@/lib/fornecedorVariantesUi";
 import { chaveEstoqueVariante } from "@/lib/estoqueVarianteKeys";
 import { CAMPOS_CORPORAIS, ROTULO_CAMPO_CORPORAL, parseMedidasCorporaisRecord, tamanhosFaltandoCorporal } from "@/lib/medidasCorporais";
-import { parseEquivalenciasRecord, tamanhoPrecisaEquivalencia } from "@/lib/equivalenciaTamanhoMl";
+import { parseEquivalenciasRecord, tamanhoPrecisaEquivalencia, formatarEquivalenciaExibicao } from "@/lib/equivalenciaTamanhoMl";
 import { capaImagemUrlProduto } from "@/lib/fornecedorCapaProduto";
 import { resolverDetalhesProdutoJson, skuRowDestinoDetalhesGrupo } from "@/lib/detalhesProdutoJson";
 import {
@@ -2729,6 +2729,15 @@ export default function CriarVariantesPage() {
                               return next;
                             })
                           }
+                          onBlur={(e) => {
+                            const fmt = formatarEquivalenciaExibicao(e.target.value);
+                            setEquivalenciasTamanho((prev) => {
+                              const next = { ...prev };
+                              if (fmt) next[tam] = fmt;
+                              else delete next[tam];
+                              return next;
+                            });
+                          }}
                           placeholder="ex.: P-GG"
                           className={`${inputDelicado} w-28 font-normal`}
                         />
@@ -2927,6 +2936,15 @@ export default function CriarVariantesPage() {
                                         return next;
                                       })
                                     }
+                                    onBlur={(e) => {
+                                      const fmt = formatarEquivalenciaExibicao(e.target.value);
+                                      setEquivalenciasTamanho((prev) => {
+                                        const next = { ...prev };
+                                        if (fmt) next[tam] = fmt;
+                                        else delete next[tam];
+                                        return next;
+                                      });
+                                    }}
                                     placeholder="ex.: P-GG"
                                     aria-label={`Equivalência no filtro do ML — tamanho ${tam}`}
                                     className={`${inputDelicado} min-w-[5rem] text-center`}
