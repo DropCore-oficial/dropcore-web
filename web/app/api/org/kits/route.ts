@@ -23,6 +23,7 @@
 import { NextResponse } from "next/server";
 import { OrgAuthError, orgErrorHttpStatus, requireOrgPermission } from "@/lib/apiOrgAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { getProdutoTabelaMedidas, upsertProdutoTabelaMedidas, paiKey } from "@/lib/produtoTabelaMedidasDb";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -109,6 +110,34 @@ export async function POST(req: Request) {
       // Mensagens de validação da RPC (componente inexistente, kit de kit) voltam cruas
       // pro admin — são acionáveis ("Componente X não encontrado").
       return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
+    // Herda a tabela de medidas do componente (medidas da peça + corporais +
+    // equivalência) pro grupo do kit. A RPC já copia o detalhes_produto_json, mas a
+    // tabela canônica `produto_tabela_medidas` (fonte das telas de edição/consulta) é
+    // por grupo_key e não era criada pro kit — por isso a edição do kit aparecia vazia
+    // (achado do Sr Stark 2026-12-25). Medidas NÃO escalam com a quantidade (o corpo de
+    // quem veste e o tamanho de cada peça são os mesmos; só a embalagem escala, e essa
+    // mora em skus.*_cm). Cópia direta, best-effort — falha aqui não invalida o kit.
+    try {
+      const linhasKit = (data ?? []) as { sku?: string; cor?: string | null; tamanho?: string | null }[];
+      const paiKit = linhasKit.find((l) => !l.cor && !l.tamanho)?.sku ?? linhasKit[0]?.sku;
+      const primeiroComponente = variantes[0]?.componentes[0]?.sku;
+      if (paiKit && primeiroComponente) {
+        const tmComponente = await getProdutoTabelaMedidas(supabaseAdmin, paiKey(primeiroComponente));
+        const temAlgo =
+          tmComponente &&
+          (Object.keys(tmComponente.medidas ?? {}).length > 0 ||
+            (tmComponente.medidas_corporais && Object.keys(tmComponente.medidas_corporais).length > 0));
+        if (tmComponente && temAlgo) {
+          await upsertProdutoTabelaMedidas(supabaseAdmin, paiKit, tmComponente, {
+            org_id: orgId,
+            fornecedor_id: fornecedorId,
+          });
+        }
+      }
+    } catch (tmErr) {
+      console.error("[org/kits] herdar tabela de medidas falhou:", tmErr instanceof Error ? tmErr.message : tmErr);
     }
 
     return NextResponse.json({ ok: true, variantes: data ?? [] });
