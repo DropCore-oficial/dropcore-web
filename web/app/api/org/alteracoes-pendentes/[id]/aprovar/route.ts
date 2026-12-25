@@ -4,12 +4,13 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
-import { toTitleCase } from "@/lib/formatText";
+import { toTitleCase, normalizeTamanhoSku } from "@/lib/formatText";
 import { notifyEstoqueBaixo } from "@/lib/notifyEstoqueBaixo";
 import { upsertProdutoTabelaMedidas } from "@/lib/produtoTabelaMedidasDb";
 import { grupoKeyFromSkuString } from "@/lib/skuGrupoEstoqueCalculo";
 import { dispararSyncEstoqueFornecedorGrupo } from "@/lib/fornecedorEstoqueSyncOnChange";
 import { camposCompartilhadosTocados } from "@/lib/skuCamposCompartilhados";
+import { parseMedidasCorporaisRecord } from "@/lib/medidasCorporais";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -153,7 +154,14 @@ export async function POST(
       const v = dados[k];
       if (TEXT_FIELDS.includes(k as typeof TEXT_FIELDS[number]) && (typeof v === "string" || v == null)) {
         const trimOnly = ["link_fotos", "imagem_url", "descricao", "ncm", "origem", "cest", "cfop", "expedicao_override_linha"];
-        clean[k] = v == null || v === "" ? null : (trimOnly.includes(k) ? String(v).trim() || null : toTitleCase(String(v)));
+        clean[k] =
+          v == null || v === ""
+            ? null
+            : k === "tamanho"
+              ? normalizeTamanhoSku(v)
+              : trimOnly.includes(k)
+                ? String(v).trim() || null
+                : toTitleCase(String(v));
       } else if (NUM_FIELDS.includes(k as typeof NUM_FIELDS[number])) {
         if (v == null || v === "") clean[k] = null;
         else if (typeof v === "number" && Number.isFinite(v)) clean[k] = v;
@@ -230,7 +238,9 @@ export async function POST(
     }
 
     // Aplicar tabela de medidas no grupo (produto_tabela_medidas)
-    const tabelaMedidas = dados.tabela_medidas as { tipo_produto?: string; medidas?: Record<string, Record<string, number>> } | undefined;
+    const tabelaMedidas = dados.tabela_medidas as
+      | { tipo_produto?: string; medidas?: Record<string, Record<string, number>>; medidas_corporais?: unknown }
+      | undefined;
     if (tabelaMedidas?.medidas != null && typeof tabelaMedidas.medidas === "object") {
       const { data: skuRow } = await supabaseAdmin
         .from("skus")
@@ -251,6 +261,11 @@ export async function POST(
           {
             tipo_produto: tipoProduto,
             medidas: tabelaMedidas.medidas as Record<string, Record<string, number>>,
+            // Só mexe no bloco corporal quando a pendência o traz (pendência antiga sem
+            // o campo não apaga um corporal já salvo) — mesmo contrato do upsert.
+            ...("medidas_corporais" in tabelaMedidas
+              ? { medidas_corporais: parseMedidasCorporaisRecord(tabelaMedidas.medidas_corporais) }
+              : {}),
           },
           { org_id, fornecedor_id: alteracao.fornecedor_id }
         );

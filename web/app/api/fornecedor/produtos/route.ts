@@ -35,7 +35,8 @@ const SKU_FIELDS = `
   dimensoes_pacote, comprimento_cm, largura_cm, altura_cm, link_fotos, imagem_url, imagens_extra, descricao,
   marca, data_lancamento,
   ncm, origem, cest, peso_liquido_kg, peso_bruto_kg, criado_em,
-  expedicao_override_linha, detalhes_produto_json, ml_sync_status, ml_sync_at, ml_estoque_anterior
+  expedicao_override_linha, detalhes_produto_json, ml_sync_status, ml_sync_at, ml_estoque_anterior,
+  kit_componentes
 `;
 
 /** Campos de `skus` que podem vir em `dados_propostos` (alteração pendente) — exibe o valor enviado na lista. */

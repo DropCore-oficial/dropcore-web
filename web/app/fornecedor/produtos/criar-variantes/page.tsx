@@ -14,6 +14,7 @@ import {
   ordenarTamanhosLista,
 } from "@/lib/fornecedorVariantesUi";
 import { chaveEstoqueVariante } from "@/lib/estoqueVarianteKeys";
+import { CAMPOS_CORPORAIS, ROTULO_CAMPO_CORPORAL, parseMedidasCorporaisRecord } from "@/lib/medidasCorporais";
 import { capaImagemUrlProduto } from "@/lib/fornecedorCapaProduto";
 import { resolverDetalhesProdutoJson, skuRowDestinoDetalhesGrupo } from "@/lib/detalhesProdutoJson";
 import {
@@ -34,6 +35,7 @@ import {
 import {
   LS_RASCUNHO_CRIAR_VARIANTES,
   type Medida,
+  type MedidasCorporaisForm,
   type RascunhoCriarVariantesV1,
   type CriarVariantesTabId,
   type Variante,
@@ -693,6 +695,10 @@ export default function CriarVariantesPage() {
   const [tamanhosSelecionados, setTamanhosSelecionados] = useState<Set<string>>(new Set());
   const [tamanhoCustom, setTamanhoCustom] = useState("");
   const [medidas, setMedidas] = useState<Medida[]>([{ tamanho: "", largura: undefined, comprimento: undefined, ombro: undefined, manga: undefined }]);
+  /** Bloco CORPORAL (de quem veste) — faixas de–até por tamanho, espelho do guia
+   * BODY_MEASURE do ML. Chave externa = tamanho em MAIÚSCULO; interna = "busto_de",
+   * "busto_ate", etc. Valor como digitado (string). */
+  const [medidasCorporais, setMedidasCorporais] = useState<MedidasCorporaisForm>({});
   const [topicosMedidaSelecionados, setTopicosMedidaSelecionados] = useState<Set<string>>(new Set(["Comprimento"]));
   const [topicosMedidaCustom, setTopicosMedidaCustom] = useState("");
   const [modalTopicosMedida, setModalTopicosMedida] = useState(false);
@@ -937,6 +943,22 @@ export default function CriarVariantesPage() {
     );
   }
 
+  function getCorporal(tamanho: string, chave: string): string {
+    return medidasCorporais[tamanho.trim().toUpperCase()]?.[chave] ?? "";
+  }
+  function setCorporal(tamanho: string, chave: string, valor: string) {
+    const t = tamanho.trim().toUpperCase();
+    if (!t) return;
+    setMedidasCorporais((prev) => {
+      const row = { ...(prev[t] ?? {}) };
+      if (valor.trim()) row[chave] = valor;
+      else delete row[chave];
+      const next = { ...prev, [t]: row };
+      if (Object.keys(row).length === 0) delete next[t];
+      return next;
+    });
+  }
+
   async function salvarSomenteTabelaMedidas() {
     if (!modoEdicao || !grupoEdicao) return;
     const payload = buildTabelaMedidasPayloadFromForm(
@@ -946,6 +968,7 @@ export default function CriarVariantesPage() {
       nomeProduto.trim(),
       categoria
     );
+    if (payload) payload.medidas_corporais = parseMedidasCorporaisRecord(medidasCorporais);
     if (!payload) {
       setFormError(
         "Preencha os valores em centímetros na tabela (cada tamanho precisa de ao menos uma medida numérica)."
@@ -1429,6 +1452,7 @@ export default function CriarVariantesPage() {
       tamanhosSelecionados: [...tamanhosSelecionados],
       tamanhoCustom,
       medidas,
+      medidasCorporais: { ...medidasCorporais },
       topicosMedidaSelecionados: [...topicosMedidaSelecionados],
       topicosMedidaCustom,
       dataLancamento,
@@ -1505,6 +1529,7 @@ export default function CriarVariantesPage() {
     setTamanhosSelecionados(new Set(p.tamanhosSelecionados ?? []));
     setTamanhoCustom(p.tamanhoCustom ?? "");
     setMedidas(p.medidas ?? p.produto?.medidas ?? [{ tamanho: "", largura: undefined, comprimento: undefined, ombro: undefined, manga: undefined }]);
+    setMedidasCorporais({ ...(p.medidasCorporais ?? {}) });
     setTopicosMedidaSelecionados(new Set(p.topicosMedidaSelecionados ?? []));
     setTopicosMedidaCustom(p.topicosMedidaCustom ?? "");
     setDataLancamento(p.dataLancamento ?? "");
@@ -1821,6 +1846,13 @@ export default function CriarVariantesPage() {
           const linhas = medidasLinhasFromTabelaPayload(fonte, payload.topicosMedidaSelecionados ?? []);
           if (linhas.length > 0) payload = { ...payload, medidas: linhas };
         }
+        if (fonte?.medidas_corporais && Object.keys(fonte.medidas_corporais).length > 0) {
+          const corpForm: MedidasCorporaisForm = {};
+          for (const [tam, row] of Object.entries(fonte.medidas_corporais)) {
+            corpForm[tam] = Object.fromEntries(Object.entries(row).map(([k, v]) => [k, String(v)]));
+          }
+          payload = { ...payload, medidasCorporais: corpForm };
+        }
         if (cancelled) return;
         aplicarPayloadRascunho(payload);
       } catch (e: unknown) {
@@ -1975,6 +2007,7 @@ export default function CriarVariantesPage() {
       nomeProduto.trim(),
       categoria
     );
+    if (tabelaMedidasPreview) tabelaMedidasPreview.medidas_corporais = parseMedidasCorporaisRecord(medidasCorporais);
     if (exigeMedidas && !tabelaMedidasPreview) {
       setFormError(
         "Preencha os valores em centímetros na tabela de medidas (cada tamanho precisa de ao menos uma medida numérica)."
@@ -2083,6 +2116,9 @@ export default function CriarVariantesPage() {
           topicosSelecionados: [...topicosMedidaSelecionados],
           topicosCustom: topicosMedidaCustom.trim() || null,
           linhas: medidasSincronizadas.filter((m) => m.tamanho.trim()),
+          // Bloco corporal (de–até por tamanho) — a publicação no ML lê daqui pra criar
+          // a guia BODY_MEASURE (publicar-anuncio/route.ts).
+          corporais: parseMedidasCorporaisRecord(medidasCorporais),
         },
         mercadoLivre: mercadoLivre.categoryId
           ? {
@@ -2667,6 +2703,73 @@ export default function CriarVariantesPage() {
                         </button>
                       </div>
                     ))}
+                  </div>
+                </div>
+
+                {/* Medidas CORPORAIS (de quem veste) — espelho do guia de tamanhos do
+                    Mercado Livre (BODY_MEASURE): faixas de–até por tamanho. Quando
+                    completas, a publicação cria a guia corporal no ML (a do "descubra
+                    seu tamanho"); em branco, continua valendo só a tabela da peça. */}
+                <div className="mt-5 border-t border-neutral-200 pt-4 dark:border-neutral-700">
+                  <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                    Medidas corporais (de quem veste) · padrão Mercado Livre
+                  </p>
+                  <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
+                    Faixa <strong>de–até</strong> em cm do corpo de quem veste cada tamanho (contorno de busto,
+                    cintura e quadril + altura da pessoa) — igual ao guia “descubra seu tamanho” do Mercado Livre.
+                    Opcional: preencha as 4 faixas completas pra guia corporal valer no anúncio.
+                  </p>
+                  <div className="dropcore-scroll-x mt-3 overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-700">
+                    <table className="w-full min-w-[46rem] border-collapse text-xs md:text-sm">
+                      <thead>
+                        <tr className="border-b border-neutral-200 bg-neutral-100 text-left font-medium text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
+                          <th className="px-2 py-2 pl-3">Tamanho</th>
+                          {CAMPOS_CORPORAIS.map((campo) => (
+                            <th key={`corp-h-${campo}`} colSpan={2} className="px-2 py-2 text-center">
+                              {ROTULO_CAMPO_CORPORAL[campo]}
+                            </th>
+                          ))}
+                        </tr>
+                        <tr className="border-b border-neutral-200 bg-neutral-100 text-left text-[11px] text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+                          <th className="px-2 py-1 pl-3" />
+                          {CAMPOS_CORPORAIS.flatMap((campo) => [
+                            <th key={`corp-de-${campo}`} className="px-2 py-1 text-center font-normal">De (cm)</th>,
+                            <th key={`corp-ate-${campo}`} className="px-2 py-1 text-center font-normal">Até (cm)</th>,
+                          ])}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {medidas.filter((m) => m.tamanho.trim()).map((m) => {
+                          const tam = m.tamanho.trim().toUpperCase();
+                          return (
+                            <tr key={`corp-${tam}`} className="border-b border-neutral-100 bg-white dark:border-neutral-800 dark:bg-neutral-900/30">
+                              <td className="px-2 py-1.5 pl-3 font-semibold text-neutral-800 dark:text-neutral-100">{tam}</td>
+                              {CAMPOS_CORPORAIS.flatMap((campo) =>
+                                (["de", "ate"] as const).map((sufixo) => (
+                                  <td key={`corp-${tam}-${campo}-${sufixo}`} className="px-1 py-1.5">
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      value={getCorporal(tam, `${campo}_${sufixo}`)}
+                                      onChange={(e) => setCorporal(tam, `${campo}_${sufixo}`, e.target.value)}
+                                      aria-label={`${ROTULO_CAMPO_CORPORAL[campo]} ${sufixo === "de" ? "de" : "até"} (cm) — tamanho ${tam}`}
+                                      className={`${inputDelicado} min-w-[4.5rem] text-center`}
+                                    />
+                                  </td>
+                                ))
+                              )}
+                            </tr>
+                          );
+                        })}
+                        {medidas.filter((m) => m.tamanho.trim()).length === 0 && (
+                          <tr>
+                            <td colSpan={1 + CAMPOS_CORPORAIS.length * 2} className="px-3 py-3 text-xs text-neutral-500">
+                              Preencha os tamanhos na tabela acima — as linhas aparecem aqui automaticamente.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </div>

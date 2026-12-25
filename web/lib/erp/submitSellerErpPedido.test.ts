@@ -334,7 +334,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
 
   const skuKit = {
     id: "sku-kit-1",
-    sku: "DIE-KIT-001001",
+    sku: "DIEKIT001001",
     nome_produto: "Kit 2 Camisas Dunas",
     estoque_atual: 49,
     estoque_minimo: 0,
@@ -350,7 +350,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
     const pedidoItensInseridos: Record<string, unknown>[] = [];
     fromMock.mockImplementation((tableName: string) => {
       if (tableName === "seller_fornecedor_vinculos") return thenable([{ fornecedor_id: FORN_DIEGO }]);
-      if (tableName === "skus") return skusTableMock({ "DIE-KIT-001001": skuKit, DIE001001: skuCamisaP });
+      if (tableName === "skus") return skusTableMock({ "DIEKIT001001": skuKit, DIE001001: skuCamisaP });
       if (tableName === "orgs") return thenable({ plano: "pro" });
       if (tableName === "pedidos") return thenable(pedidoInserido);
       if (tableName === "pedido_itens") {
@@ -378,7 +378,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
       org_id: ORG_ID,
       seller: SELLER_KIT,
       referencia_externa: null,
-      items: [{ sku: "DIE-KIT-001001", quantidade: 1 }],
+      items: [{ sku: "DIEKIT001001", quantidade: 1 }],
     });
 
     expect(result.ok).toBe(true);
@@ -399,7 +399,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
     const pedidoInserido = { id: "pedido-kit-2", valor_total: 158, criado_em: "2026-12-17T00:00:00Z" };
     fromMock.mockImplementation((tableName: string) => {
       if (tableName === "seller_fornecedor_vinculos") return thenable([{ fornecedor_id: FORN_DIEGO }]);
-      if (tableName === "skus") return skusTableMock({ "DIE-KIT-001001": skuKit, DIE001001: skuCamisaP });
+      if (tableName === "skus") return skusTableMock({ "DIEKIT001001": skuKit, DIE001001: skuCamisaP });
       if (tableName === "orgs") return thenable({ plano: "pro" });
       if (tableName === "pedidos") return thenable(pedidoInserido);
       if (tableName === "pedido_itens") return thenable(null);
@@ -420,7 +420,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
       org_id: ORG_ID,
       seller: SELLER_KIT,
       referencia_externa: null,
-      items: [{ sku: "DIE-KIT-001001", quantidade: 2 }],
+      items: [{ sku: "DIEKIT001001", quantidade: 2 }],
     });
 
     expect(result.ok).toBe(true);
@@ -437,7 +437,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
     const camisaQuase = { ...skuCamisaP, estoque_atual: 1 };
     fromMock.mockImplementation((tableName: string) => {
       if (tableName === "seller_fornecedor_vinculos") return thenable([{ fornecedor_id: FORN_DIEGO }]);
-      if (tableName === "skus") return skusTableMock({ "DIE-KIT-001001": skuKit, DIE001001: camisaQuase });
+      if (tableName === "skus") return skusTableMock({ "DIEKIT001001": skuKit, DIE001001: camisaQuase });
       if (tableName === "pedidos") return thenable(pedidoPlaceholder);
       if (tableName === "pedido_itens") return thenable(null);
       if (tableName === "pedido_eventos") return thenable(null);
@@ -448,7 +448,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
       org_id: ORG_ID,
       seller: SELLER_KIT,
       referencia_externa: null,
-      items: [{ sku: "DIE-KIT-001001", quantidade: 1 }],
+      items: [{ sku: "DIEKIT001001", quantidade: 1 }],
     });
 
     expect(result.ok).toBe(true);
@@ -463,7 +463,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
     const pedidoPlaceholder = { id: "pedido-kit-4", valor_total: 0 };
     fromMock.mockImplementation((tableName: string) => {
       if (tableName === "seller_fornecedor_vinculos") return thenable([{ fornecedor_id: FORN_DIEGO }]);
-      if (tableName === "skus") return skusTableMock({ "DIE-KIT-001001": skuKit }); // componente some
+      if (tableName === "skus") return skusTableMock({ "DIEKIT001001": skuKit }); // componente some
       if (tableName === "pedidos") return thenable(pedidoPlaceholder);
       if (tableName === "pedido_itens") return thenable(null);
       if (tableName === "pedido_eventos") return thenable(null);
@@ -474,7 +474,7 @@ describe("submitSellerErpPedido — KIT (expansão de componentes, lógica UpSel
       org_id: ORG_ID,
       seller: SELLER_KIT,
       referencia_externa: null,
-      items: [{ sku: "DIE-KIT-001001", quantidade: 1 }],
+      items: [{ sku: "DIEKIT001001", quantidade: 1 }],
     });
 
     expect(result.ok).toBe(true);

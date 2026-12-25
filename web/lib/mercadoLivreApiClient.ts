@@ -9,6 +9,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { decryptSellerErpSecret, encryptSellerErpSecret } from "@/lib/sellerErpSecretBox";
 import { refreshMercadoLivreAccessToken, computeMercadoLivreAccessTokenExpiresAt } from "@/lib/mercadoLivreOAuth";
 import { normalizarTextoMl, melhorValorPermitidoMl } from "@/lib/mercadoLivreAtributoMatch";
+import { ATRIBUTO_ML_CORPORAL } from "@/lib/medidasCorporais";
 
 const ML_API_BASE = "https://api.mercadolibre.com";
 
@@ -1062,18 +1063,25 @@ export async function mlCriarGuiaMedidas(
  * (só com busto) continuava sendo reaproveitada pra sempre depois do fix, porque "cobre
  * todos os tamanhos" continuava verdadeiro — só faltava o CAMPO, não a linha. `false`
  * em qualquer falha de leitura (chart apagado, API fora) — chamador trata como "não
- * reaproveita, cria nova" nesse caso. */
+ * reaproveita, cria nova" nesse caso.
+ * Chart CORPORAL (measure_type BODY_MEASURE, 2026-12-25): valida contra os pares
+ * FROM/TO corporais em vez dos GARMENT_* — sem isso uma guia corporal cacheada seria
+ * sempre "incompleta" pro conjunto da peça e recriada a cada publicação. */
 export async function mlGuiaMedidasCompleta(
   chartId: string,
   domainId: string,
   ctx: MercadoLivreAuthContext
 ): Promise<boolean> {
-  const mapa = ATRIBUTO_MEDIDA_POR_DOMINIO[domainId];
-  if (!mapa) return true; // domínio sem mapeamento: não tem campo esperado, nada a conferir
-  const esperados = Object.values(mapa);
-  if (esperados.length === 0) return true;
-  const json = await mlGet<{ rows?: { attributes?: { id: string }[] }[] }>(`/catalog/charts/${chartId}`, ctx.accessToken);
+  const json = await mlGet<{ measure_type?: string; rows?: { attributes?: { id: string }[] }[] }>(
+    `/catalog/charts/${chartId}`,
+    ctx.accessToken
+  );
   if (!json?.rows?.length) return false;
+  const esperados =
+    json.measure_type === "BODY_MEASURE"
+      ? Object.values(ATRIBUTO_ML_CORPORAL).flatMap((par) => [par.from, par.to])
+      : Object.values(ATRIBUTO_MEDIDA_POR_DOMINIO[domainId] ?? {});
+  if (esperados.length === 0) return true; // domínio sem mapeamento: nada a conferir
   // Basta UMA linha ter todos os campos esperados — o chart usa o mesmo schema de
   // atributos em todas as linhas (confirmado ao vivo: todas as linhas de um chart têm o
   // mesmo conjunto de atributos de medida, só o valor numérico muda por tamanho).
@@ -1081,6 +1089,91 @@ export async function mlGuiaMedidasCompleta(
     const idsNaLinha = new Set((row.attributes ?? []).map((a) => a.id));
     return esperados.every((id) => idsNaLinha.has(id));
   });
+}
+
+export type MercadoLivreCriarGuiaCorporalInput = {
+  nome: string;
+  domainId: string;
+  marca: string;
+  generoId: string;
+  generoNome: string;
+  /** Uma linha por tamanho; `row` no formato persistido de `medidas_corporais`
+   * (busto_de/busto_ate/... em cm) — só entram linhas com as 4 faixas completas
+   * (`corporalLinhaCompletaParaMl`), o ML recusa faixa pela metade. */
+  linhas: { tamanho: string; row: Record<string, number> }[];
+  valoresPermitidosTamanho?: string[];
+  valoresPermitidosFiltrableSize?: string[];
+};
+
+/** Cria a guia CORPORAL (`measure_type: BODY_MEASURE`) — é a que o ML usa no "descubra
+ * seu tamanho" do anúncio: faixas de–até do CORPO de quem veste, não da peça. Estrutura
+ * espelhada de guia corporal real lida em produção (chart 20025581, 2026-12-25):
+ * CHEST/WAIST/HIP_CIRCUMFERENCE_FROM/TO + PERSON_HEIGHT_FROM/TO. Mesmo esqueleto da
+ * guia da peça (BRAND/GENDER no cabeçalho, SIZE como main_attribute, FILTRABLE_SIZE
+ * obrigatório com lista de valores própria — ver achados em `mlCriarGuiaMedidas`). */
+export async function mlCriarGuiaMedidasCorporal(
+  input: MercadoLivreCriarGuiaCorporalInput,
+  ctx: MercadoLivreAuthContext
+): Promise<{ ok: true; chartId: string; rowIdPorTamanho: Record<string, string> } | { ok: false; erro: string }> {
+  const res = await fetch(`${ML_API_BASE}/catalog/charts`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${ctx.accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      names: { MLB: input.nome.slice(0, 60) },
+      domain_id: input.domainId,
+      site_id: "MLB",
+      measure_type: "BODY_MEASURE",
+      attributes: [
+        { id: "BRAND", values: [{ name: input.marca }] },
+        { id: "GENDER", values: [{ id: input.generoId, name: input.generoNome }] },
+      ],
+      main_attribute: { attributes: [{ site_id: "MLB", id: "SIZE" }] },
+      rows: input.linhas.map((l) => {
+        const atributosMedida = (Object.keys(ATRIBUTO_ML_CORPORAL) as (keyof typeof ATRIBUTO_ML_CORPORAL)[])
+          .flatMap((campo) => {
+            const par = ATRIBUTO_ML_CORPORAL[campo];
+            const de = l.row[`${campo}_de`];
+            const ate = l.row[`${campo}_ate`];
+            if (typeof de !== "number" || typeof ate !== "number") return [];
+            return [
+              { id: par.from, values: [{ name: `${de} cm` }] },
+              { id: par.to, values: [{ name: `${ate} cm` }] },
+            ];
+          });
+        const tamanhoResolvido = input.valoresPermitidosTamanho
+          ? (melhorValorPermitidoMl(l.tamanho, input.valoresPermitidosTamanho) ?? l.tamanho)
+          : l.tamanho;
+        const filtrableSizeResolvido = input.valoresPermitidosFiltrableSize
+          ? (melhorValorPermitidoMl(l.tamanho, input.valoresPermitidosFiltrableSize) ?? "M")
+          : tamanhoResolvido;
+        return {
+          attributes: [
+            { id: "SIZE", values: [{ name: tamanhoResolvido }] },
+            { id: "FILTRABLE_SIZE", values: [{ name: filtrableSizeResolvido }] },
+            ...atributosMedida,
+          ],
+        };
+      }),
+    }),
+  });
+  const json = (await res.json().catch(() => ({}))) as {
+    id?: string | number;
+    rows?: { id: string; attributes?: { id: string; values?: { name?: string }[] }[] }[];
+    message?: string;
+    errors?: { message?: string }[];
+  };
+  if (!res.ok) {
+    const causa = json.errors?.map((e) => e.message).filter(Boolean).join("; ");
+    return { ok: false, erro: causa || json.message || `HTTP ${res.status}` };
+  }
+  if (!json.id) return { ok: false, erro: "Mercado Livre não retornou o id da guia corporal criada." };
+  const rowIdPorTamanho: Record<string, string> = {};
+  for (const row of json.rows ?? []) {
+    const sizeAttr = row.attributes?.find((a) => a.id === "SIZE");
+    const tamanho = sizeAttr?.values?.[0]?.name;
+    if (tamanho) rowIdPorTamanho[tamanho.toUpperCase()] = row.id;
+  }
+  return { ok: true, chartId: String(json.id), rowIdPorTamanho };
 }
 
 /** Menor lado (largura ou altura) da maior resolução disponível da foto (`max_size`,

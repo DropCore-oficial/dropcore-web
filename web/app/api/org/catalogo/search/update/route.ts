@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { toTitleCase } from "@/lib/formatText";
+import { toTitleCase, normalizeTamanhoSku } from "@/lib/formatText";
 import { orgErrorHttpStatus, requireMePermission } from "@/lib/apiOrgAuth";
 import { camposCompartilhadosTocados } from "@/lib/skuCamposCompartilhados";
 
@@ -48,7 +48,7 @@ export async function PATCH(req: Request) {
       if (!(k in patch)) continue;
       const v = patch[k];
       if (textFields.includes(k as typeof textFields[number]) && (typeof v === "string" || v == null)) {
-        clean[k] = v == null || v === "" ? null : toTitleCase(v);
+        clean[k] = v == null || v === "" ? null : k === "tamanho" ? normalizeTamanhoSku(v) : toTitleCase(v);
       } else if (numFields.includes(k as typeof numFields[number])) {
         if (v == null || v === "") clean[k] = null;
         else if (typeof v === "number" && Number.isFinite(v)) clean[k] = v;

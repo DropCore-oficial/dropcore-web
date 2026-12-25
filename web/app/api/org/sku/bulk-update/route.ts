@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
+import { normalizeTamanhoSku } from "@/lib/formatText";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -31,7 +32,7 @@ export async function PATCH(req: Request) {
 
     const safePatch: Record<string, unknown> = {};
     for (const k of Object.keys(patch)) {
-      if (allowed.has(k)) safePatch[k] = patch[k];
+      if (allowed.has(k)) safePatch[k] = k === "tamanho" ? normalizeTamanhoSku(patch[k]) : patch[k];
     }
 
     if (!Object.keys(safePatch).length) {

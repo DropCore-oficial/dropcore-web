@@ -58,6 +58,8 @@ export type ProdutoResumoLista = {
   peso_bruto_kg?: number | null;
   expedicao_override_linha?: string | null;
   detalhes_produto_json?: Record<string, unknown> | null;
+  /** Receita do KIT ([{sku, quantidade}]) — presença marca a linha como kit. */
+  kit_componentes?: { sku: string; quantidade: number }[] | null;
 };
 
 function asObj(v: unknown): Record<string, unknown> | null {
@@ -319,7 +321,49 @@ export function ProdutoResumoListaGrupo({
     <p className="text-xs text-[var(--muted)]">Nenhuma tabela de medidas cadastrada para este grupo.</p>
   );
 
+  // Grupo de KIT: a 1ª seção do diagnóstico vira a composição (receita + regra do
+  // estoque derivado) — é a informação que diferencia kit de produto físico.
+  const linhasKit = [...(pai ? [pai] : []), representante, ...filhosVariantes].filter(
+    (p) => (p?.kit_componentes?.length ?? 0) > 0
+  );
+  const ehKit = linhasKit.length > 0;
+
   const SECOES: Array<{ key: string; title: string; subtitle: string; content: ReactNode }> = [
+    ...(ehKit
+      ? [
+          {
+            key: "kit",
+            title: "Composição do kit",
+            subtitle: "Receita e estoque calculado",
+            content: (
+              <>
+                <p className="text-xs text-[var(--muted)]">
+                  A venda de 1 kit baixa automaticamente o estoque das peças abaixo. O estoque do kit é{" "}
+                  <strong className="text-[var(--foreground)]">calculado dos componentes</strong> (menor
+                  componente ÷ quantidade) e recalcula sozinho a cada venda/reposição —{" "}
+                  <strong className="text-[var(--foreground)]">não edite o estoque do kit manualmente</strong>.
+                </p>
+                <div className="mt-3 space-y-1.5">
+                  {linhasKit.map((p) => (
+                    <div key={p.sku} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--card-border)]/70 bg-[var(--muted)]/5 px-3 py-2 text-sm">
+                      <span className="min-w-0">
+                        <span className="font-mono text-[12px] text-[var(--foreground)]">{p.sku}</span>
+                        <span className="text-[var(--muted)]">
+                          {" "}
+                          {p.cor || p.tamanho ? `· ${p.cor ?? "—"} / ${p.tamanho ?? "—"}` : "· pai"}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[var(--muted)]">
+                        {(p.kit_componentes ?? []).map((c) => `${c.quantidade}× ${c.sku}`).join(" + ")}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ),
+          },
+        ]
+      : []),
     {
       key: "identificacao",
       title: "Identificação",

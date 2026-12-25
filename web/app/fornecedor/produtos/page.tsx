@@ -100,6 +100,8 @@ type Produto = {
   /** Despacho deste SKU quando difere do CD padrão do fornecedor (texto livre). */
   expedicao_override_linha?: string | null;
   detalhes_produto_json?: Record<string, unknown> | null;
+  /** Receita do KIT ([{sku, quantidade}]) — null/ausente = produto físico normal. */
+  kit_componentes?: { sku: string; quantidade: number }[] | null;
   /** 'sem_sku_no_ml' = fornecedor conectou o Mercado Livre mas esse SKU não tem anúncio
    * correspondente lá (ver web/lib/fornecedorMercadoLivreSyncEstoque.ts) — estoque desse
    * SKU não está sendo sincronizado automaticamente. */
@@ -163,6 +165,54 @@ function getLinkFotos(produto: Produto, todos: Produto[]): string | null {
   if (produto.sku === pk) return null;
   const pai = todos.find((p) => p.sku === pk);
   return pai?.link_fotos ?? null;
+}
+
+/** Rascunho de 1 combinação de cores do modal "Criar kit — Cores variadas": quais cores
+ * entram juntas (ex: Branco + Azul Bebê) e quantas peças de cada por kit. */
+type KitComboDraft = {
+  id: string;
+  cores: string[];
+  quantidades: Record<string, string>;
+  nome: string;
+  nomeEditado: boolean;
+};
+
+const ORDEM_TAMANHOS_KIT = ["PP", "P", "M", "G", "GG", "XG", "XGG", "EG", "EGG", "U", "ÚNICO"];
+
+/** Ordena tamanhos na sequência usual (P/M/G/GG...); desconhecidos vão pro fim, alfabético. */
+function ordenarTamanhosKit(tamanhos: string[]): string[] {
+  return [...tamanhos].sort((a, b) => {
+    const ia = ORDEM_TAMANHOS_KIT.indexOf(a.toUpperCase());
+    const ib = ORDEM_TAMANHOS_KIT.indexOf(b.toUpperCase());
+    if (ia === -1 && ib === -1) return a.localeCompare(b);
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+}
+
+/** Acha, dentro do grupo, a variante física com a cor+tamanho pedidos (pra montar a
+ * receita de um combo "cores variadas" — cada cor do combo tem seu próprio SKU/tamanho).
+ * Comparação SEM case (caso real Consenso: Preto cadastrado "Único", demais cores
+ * "ÚNICO" — são o MESMO tamanho; comparação exata deixava todo combo "sem SKU"). */
+function filhoPorCorTamanho(g: GrupoProduto, cor: string, tamanho: string): Produto | null {
+  const corKey = cor.trim().toUpperCase();
+  const tamKey = tamanho.trim().toUpperCase();
+  return (
+    g.filhos.find(
+      (f) => (f.cor ?? "").trim().toUpperCase() === corKey && (f.tamanho ?? "").trim().toUpperCase() === tamKey
+    ) ?? null
+  );
+}
+
+/** Dedupe sem case preservando o 1º rótulo visto ("Único" e "ÚNICO" → 1 entrada). */
+function dedupeSemCase(vals: string[]): string[] {
+  const seen = new Map<string, string>();
+  for (const v of vals) {
+    const k = v.trim().toUpperCase();
+    if (k && !seen.has(k)) seen.set(k, v.trim());
+  }
+  return Array.from(seen.values());
 }
 
 type GrupoProduto = { paiKey: string; pai: Produto | null; filhos: Produto[] };
@@ -294,6 +344,22 @@ export default function FornecedorProdutosPage() {
     (ExpedicaoEnderecoParts & { expedicao_padrao_linha?: string | null }) | null
   >(null);
   const [helpAlteracoesOpen, setHelpAlteracoesOpen] = useState(false);
+  // Modal "Criar kit" — só admin (modoAdmin); cria a família via POST /api/org/kits
+  // (RPC fn_sku_kit_criar_familia). Ver lib/kitComponentes.ts e docs/SCHEMA.md "KITS".
+  const [kitModalAberto, setKitModalAberto] = useState(false);
+  const [kitGrupoKey, setKitGrupoKey] = useState<string>("");
+  const [kitQtd, setKitQtd] = useState(2);
+  const [kitNome, setKitNome] = useState("");
+  const [kitNomeEditado, setKitNomeEditado] = useState(false);
+  const [kitSalvando, setKitSalvando] = useState(false);
+  const [kitErro, setKitErro] = useState<string | null>(null);
+  const [kitCriados, setKitCriados] = useState<{ sku: string; cor: string | null; tamanho: string | null; estoque_atual: number }[] | null>(null);
+  // "Cor única" (N unidades do mesmo SKU) vs "Cores variadas" (combo de 2+ SKUs
+  // diferentes por variante, ex: 1 branca + 1 azul) — decisão do Sr Stark 2026-12-18.
+  const [kitTipo, setKitTipo] = useState<"unica" | "variada">("unica");
+  const [kitCombos, setKitCombos] = useState<KitComboDraft[]>([]);
+  const [kitTamanhosSelecionados, setKitTamanhosSelecionados] = useState<string[]>([]);
+  const kitComboIdRef = useRef(0);
   const [helpSellerPagaKey, setHelpSellerPagaKey] = useState<string | null>(null);
   const [helpCdBadgeKey, setHelpCdBadgeKey] = useState<string | null>(null);
   const [helpCdTaxaKey, setHelpCdTaxaKey] = useState<string | null>(null);
@@ -711,6 +777,26 @@ export default function FornecedorProdutosPage() {
                 >
                   Criar produto
                 </Link>
+                {modoAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setKitTipo("unica");
+                      setKitGrupoKey("");
+                      setKitQtd(2);
+                      setKitNome("");
+                      setKitNomeEditado(false);
+                      setKitCombos([]);
+                      setKitTamanhosSelecionados([]);
+                      setKitErro(null);
+                      setKitCriados(null);
+                      setKitModalAberto(true);
+                    }}
+                    className="hidden shrink-0 items-center gap-1.5 rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] transition-colors hover:bg-[var(--muted)]/10 sm:flex"
+                  >
+                    Criar kit
+                  </button>
+                ) : null}
                 <details data-menu-acoes className="group relative hidden shrink-0 sm:block">
                   <summary
                     aria-label={`Filtros${filtrosAtivosCount > 0 ? ` (${filtrosAtivosCount} ativos)` : ""}`}
@@ -942,6 +1028,14 @@ export default function FornecedorProdutosPage() {
                             <div className="min-w-0">
                               <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-[var(--foreground)]">
                                 <span className="min-w-0 break-words">{representante?.nome_produto}</span>
+                                {linhas.some((l) => l.kit_componentes != null && l.kit_componentes.length > 0) && (
+                                  <span
+                                    className="shrink-0 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white"
+                                    title="Kit: a venda baixa automaticamente o estoque dos produtos que o compõem; o estoque do kit é calculado, não editável."
+                                  >
+                                    KIT
+                                  </span>
+                                )}
                                 {todosInativos && (
                                   <span
                                     className={cn(
@@ -1890,6 +1984,459 @@ export default function FornecedorProdutosPage() {
           </div>
         </ModalOverlay>
       ) : null}
+
+      {kitModalAberto
+        ? (() => {
+            // Kit não pode ser componente de kit — grupos cujo código já é de kit ficam fora.
+            const gruposElegiveis = grupos.filter((g) => !g.paiKey.toUpperCase().includes("KIT"));
+            const grupoSel = gruposElegiveis.find((g) => g.paiKey === kitGrupoKey) ?? null;
+
+            // ---- modo "Cor única": N unidades do mesmo SKU, 1 variante por cor/tamanho já cadastrado ----
+            const componentesUnica = grupoSel
+              ? grupoSel.filhos.length > 0
+                ? grupoSel.filhos
+                : grupoSel.pai
+                  ? [grupoSel.pai]
+                  : []
+              : [];
+            const nomeBase = (grupoSel?.pai ?? grupoSel?.filhos[0])?.nome_produto ?? "";
+            const custoUnit = componentesUnica[0]?.custo_base ?? null;
+
+            // ---- modo "Cores variadas": combos de 2+ cores do mesmo grupo ----
+            const coresDisponiveis = grupoSel
+              ? dedupeSemCase(grupoSel.filhos.map((f) => f.cor).filter((c): c is string => !!c))
+              : [];
+            const tamanhosDisponiveis = grupoSel
+              ? ordenarTamanhosKit(dedupeSemCase(grupoSel.filhos.map((f) => f.tamanho).filter((t): t is string => !!t)))
+              : [];
+
+            const prefixoDoGrupo = (() => {
+              const rep = componentesUnica[0] ?? grupoSel?.filhos[0] ?? grupoSel?.pai;
+              return rep?.sku.match(/^[A-Za-z]+/)?.[0] ?? "";
+            })();
+
+            function toggleComboCor(comboId: string, cor: string) {
+              setKitCombos((prev) =>
+                prev.map((c) => {
+                  if (c.id !== comboId) return c;
+                  const tem = c.cores.includes(cor);
+                  const cores = tem ? c.cores.filter((x) => x !== cor) : [...c.cores, cor];
+                  const quantidades = { ...c.quantidades };
+                  if (tem) delete quantidades[cor];
+                  else quantidades[cor] = quantidades[cor] ?? "1";
+                  return { ...c, cores, quantidades, nome: c.nomeEditado ? c.nome : cores.join(" e ") };
+                })
+              );
+            }
+            function setComboQtd(comboId: string, cor: string, valor: string) {
+              setKitCombos((prev) =>
+                prev.map((c) => (c.id === comboId ? { ...c, quantidades: { ...c.quantidades, [cor]: valor } } : c))
+              );
+            }
+            function setComboNome(comboId: string, nome: string) {
+              setKitCombos((prev) => prev.map((c) => (c.id === comboId ? { ...c, nome, nomeEditado: true } : c)));
+            }
+            function addCombo() {
+              kitComboIdRef.current += 1;
+              setKitCombos((prev) => [
+                ...prev,
+                { id: `combo-${kitComboIdRef.current}`, cores: [], quantidades: {}, nome: "", nomeEditado: false },
+              ]);
+            }
+            function removeCombo(id: string) {
+              setKitCombos((prev) => prev.filter((c) => c.id !== id));
+            }
+            function toggleTamanhoSel(t: string) {
+              setKitTamanhosSelecionados((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
+            }
+
+            // Prévia do modo "variada": 1 linha por combo×tamanho que tiver SKU casado em todas as cores.
+            const previaVariada = grupoSel
+              ? kitCombos
+                  .filter((c) => c.cores.length >= 2)
+                  .flatMap((combo) =>
+                    kitTamanhosSelecionados.map((tamanho) => {
+                      const itens = combo.cores.map((cor) => ({
+                        cor,
+                        qtd: Number(combo.quantidades[cor] || 1),
+                        filho: filhoPorCorTamanho(grupoSel, cor, tamanho),
+                      }));
+                      const completo = itens.every((i) => i.filho != null);
+                      const estoqueKits = completo
+                        ? Math.min(...itens.map((i) => Math.max(Math.floor(Number(i.filho!.estoque_atual ?? 0) / i.qtd), 0)))
+                        : null;
+                      return { combo, tamanho, itens, completo, estoqueKits };
+                    })
+                  )
+              : [];
+
+            const podeSalvarUnica = grupoSel != null && componentesUnica.length > 0 && kitNome.trim().length > 0;
+            const podeSalvarVariada =
+              grupoSel != null &&
+              kitNome.trim().length > 0 &&
+              previaVariada.some((p) => p.completo);
+            const podeSalvar = kitTipo === "unica" ? podeSalvarUnica : podeSalvarVariada;
+
+            const criarKit = async () => {
+              if (!fornecedorIdAdmin || kitSalvando || !podeSalvar) return;
+              setKitSalvando(true);
+              setKitErro(null);
+              try {
+                const variantes =
+                  kitTipo === "unica"
+                    ? componentesUnica.map((c) => ({
+                        cor: c.cor,
+                        tamanho: c.tamanho,
+                        componentes: [{ componenteSku: c.sku, quantidade: kitQtd }],
+                      }))
+                    : previaVariada
+                        .filter((p) => p.completo)
+                        .map((p) => ({
+                          cor: p.combo.nome || p.combo.cores.join(" e "),
+                          tamanho: p.tamanho,
+                          componentes: p.itens.map((i) => ({ componenteSku: i.filho!.sku, quantidade: i.qtd })),
+                        }));
+
+                const res = await fetch("/api/org/kits", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    fornecedorId: fornecedorIdAdmin,
+                    prefixo: prefixoDoGrupo,
+                    nomeProduto: kitNome.trim(),
+                    variantes,
+                  }),
+                });
+                const json = (await res.json().catch(() => null)) as
+                  | { ok?: boolean; error?: string; variantes?: { sku: string; cor: string | null; tamanho: string | null; estoque_atual: number }[] }
+                  | null;
+                if (!res.ok || !json?.ok) {
+                  setKitErro(json?.error ?? "Erro ao criar o kit.");
+                  return;
+                }
+                setKitCriados(json.variantes ?? []);
+                await load();
+              } catch {
+                setKitErro("Erro de rede ao criar o kit.");
+              } finally {
+                setKitSalvando(false);
+              }
+            };
+
+            return (
+              <ModalOverlay onBackdropClick={() => (kitSalvando ? null : setKitModalAberto(false))}>
+                <div className={cn(MODAL_PANEL_BODY_CLASS, "max-w-lg p-5")}>
+                  {kitCriados ? (
+                    <>
+                      <p className="font-semibold text-[var(--foreground)]">Kit criado</p>
+                      <p className="mt-1.5 text-sm text-[var(--muted)]">
+                        Família criada com pai + {Math.max(kitCriados.length - 1, 0)} variante(s). O seller já pode usar
+                        esses SKUs nos anúncios — o estoque é calculado dos componentes e recalcula sozinho a cada venda.
+                      </p>
+                      <ul className="mt-3 space-y-1 text-sm">
+                        {kitCriados.map((v) => (
+                          <li key={v.sku} className="flex items-center justify-between gap-3">
+                            <span className="font-mono text-[13px] text-[var(--foreground)]">{v.sku}</span>
+                            <span className="text-[var(--muted)]">
+                              {v.cor || v.tamanho ? `${v.cor ?? "—"} · ${v.tamanho ?? "—"}` : "pai"} · estoque {v.estoque_atual}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      <div className="mt-4 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setKitModalAberto(false)}
+                          className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm hover:bg-emerald-700"
+                        >
+                          Fechar
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-semibold text-[var(--foreground)]">Criar kit</p>
+                      <p className="mt-1.5 text-sm text-[var(--muted)]">
+                        O kit vira um produto novo no catálogo (pai + variantes) cuja venda baixa automaticamente as
+                        peças do produto base. <span className="font-medium text-[var(--foreground)]">Estoque do kit é
+                        calculado dos componentes — nunca editado na mão.</span>
+                      </p>
+
+                      <div className="mt-4 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setKitTipo("unica")}
+                          className={cn(
+                            "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                            kitTipo === "unica"
+                              ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
+                              : "border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+                          )}
+                        >
+                          <span className="block font-semibold">Cor única</span>
+                          <span className="block text-xs text-[var(--muted)]">N unidades da mesma cor/tamanho</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setKitTipo("variada");
+                            if (kitCombos.length === 0) addCombo();
+                          }}
+                          className={cn(
+                            "rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                            kitTipo === "variada"
+                              ? "border-emerald-500 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300"
+                              : "border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+                          )}
+                        >
+                          <span className="block font-semibold">Cores variadas</span>
+                          <span className="block text-xs text-[var(--muted)]">Combina 2+ cores num mesmo kit</span>
+                        </button>
+                      </div>
+
+                      <label className="mt-4 block text-xs font-semibold text-[var(--muted)]">Produto base</label>
+                      <select
+                        value={kitGrupoKey}
+                        onChange={(e) => {
+                          const key = e.target.value;
+                          setKitGrupoKey(key);
+                          const g = gruposElegiveis.find((x) => x.paiKey === key);
+                          const nb = (g?.pai ?? g?.filhos[0])?.nome_produto ?? "";
+                          if (kitTipo === "unica") {
+                            if (!kitNomeEditado) setKitNome(nb ? `Kit ${kitQtd}x ${nb}` : "");
+                          } else {
+                            if (!kitNomeEditado) setKitNome(nb ? `Kit ${nb}` : "");
+                            const tamanhosNovoGrupo = g
+                              ? ordenarTamanhosKit(dedupeSemCase(g.filhos.map((f) => f.tamanho).filter((t): t is string => !!t)))
+                              : [];
+                            setKitTamanhosSelecionados(tamanhosNovoGrupo);
+                            kitComboIdRef.current += 1;
+                            setKitCombos([{ id: `combo-${kitComboIdRef.current}`, cores: [], quantidades: {}, nome: "", nomeEditado: false }]);
+                          }
+                        }}
+                        className="mt-1 w-full rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-2 text-sm text-[var(--foreground)]"
+                      >
+                        <option value="">Selecione…</option>
+                        {gruposElegiveis.map((g) => {
+                          const rep = g.pai ?? g.filhos[0];
+                          return (
+                            <option key={g.paiKey} value={g.paiKey}>
+                              {rep?.nome_produto ?? g.paiKey} ({g.paiKey})
+                            </option>
+                          );
+                        })}
+                      </select>
+
+                      {kitTipo === "unica" ? (
+                        <>
+                          <label className="mt-3 block text-xs font-semibold text-[var(--muted)]">Peças por kit</label>
+                          <select
+                            value={kitQtd}
+                            onChange={(e) => {
+                              const q = Number(e.target.value);
+                              setKitQtd(q);
+                              if (!kitNomeEditado && nomeBase) setKitNome(`Kit ${q}x ${nomeBase}`);
+                            }}
+                            className="mt-1 w-full rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-2 text-sm text-[var(--foreground)]"
+                          >
+                            {[2, 3, 4, 5, 6].map((q) => (
+                              <option key={q} value={q}>
+                                {q} peças
+                              </option>
+                            ))}
+                          </select>
+                        </>
+                      ) : null}
+
+                      <label className="mt-3 block text-xs font-semibold text-[var(--muted)]">Nome do kit</label>
+                      <input
+                        value={kitNome}
+                        onChange={(e) => {
+                          setKitNome(e.target.value);
+                          setKitNomeEditado(true);
+                        }}
+                        placeholder="Kit 2x Camisa…"
+                        className="mt-1 w-full rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-2 text-sm text-[var(--foreground)]"
+                      />
+
+                      {kitTipo === "unica" && grupoSel ? (
+                        <div className="mt-4 rounded-xl border border-[var(--card-border)]/70 bg-[var(--muted)]/5 p-3">
+                          <p className="text-xs font-semibold text-[var(--muted)]">
+                            Prévia ({componentesUnica.length} variante{componentesUnica.length === 1 ? "" : "s"}
+                            {custoUnit != null ? ` · custo do kit R$ ${(custoUnit * kitQtd).toFixed(2).replace(".", ",")}` : ""})
+                          </p>
+                          <ul className="mt-2 space-y-1 text-sm">
+                            {componentesUnica.map((c) => (
+                              <li key={c.sku} className="flex items-center justify-between gap-3">
+                                <span className="text-[var(--foreground)]">
+                                  {c.cor ?? "—"} · {c.tamanho ?? "—"}{" "}
+                                  <span className="font-mono text-[12px] text-[var(--muted)]">({kitQtd}× {c.sku})</span>
+                                </span>
+                                <span className="text-[var(--muted)]">
+                                  ~{Math.max(Math.floor(Number(c.estoque_atual ?? 0) / kitQtd), 0)} kits
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      {kitTipo === "variada" && grupoSel ? (
+                        <div className="mt-4 space-y-3">
+                          {coresDisponiveis.length < 2 ? (
+                            <p className={cn("rounded-md px-3 py-2 text-sm", AMBER_PREMIUM_SHELL, AMBER_PREMIUM_TEXT_PRIMARY)}>
+                              Esse produto tem menos de 2 cores cadastradas — cores variadas precisa de 2+.
+                            </p>
+                          ) : (
+                            <>
+                              <div>
+                                <p className="text-xs font-semibold text-[var(--muted)]">Tamanhos do kit</p>
+                                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                  {tamanhosDisponiveis.map((t) => (
+                                    <button
+                                      key={t}
+                                      type="button"
+                                      onClick={() => toggleTamanhoSel(t)}
+                                      className={cn(
+                                        "rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors",
+                                        kitTamanhosSelecionados.includes(t)
+                                          ? "bg-emerald-600 text-white"
+                                          : "border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+                                      )}
+                                    >
+                                      {t}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+
+                              {kitCombos.map((combo) => (
+                                <div key={combo.id} className="rounded-xl border border-[var(--card-border)]/70 bg-[var(--muted)]/5 p-3">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <p className="text-xs font-semibold text-[var(--muted)]">Combinação</p>
+                                    {kitCombos.length > 1 ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => removeCombo(combo.id)}
+                                        className="text-xs text-[var(--muted)] hover:text-[var(--foreground)]"
+                                      >
+                                        Remover
+                                      </button>
+                                    ) : null}
+                                  </div>
+                                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                    {coresDisponiveis.map((cor) => (
+                                      <button
+                                        key={cor}
+                                        type="button"
+                                        onClick={() => toggleComboCor(combo.id, cor)}
+                                        className={cn(
+                                          "rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors",
+                                          combo.cores.includes(cor)
+                                            ? "bg-emerald-600 text-white"
+                                            : "border border-[var(--card-border)] bg-[var(--card)] text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+                                        )}
+                                      >
+                                        {cor}
+                                      </button>
+                                    ))}
+                                  </div>
+                                  {combo.cores.length > 0 ? (
+                                    <div className="mt-2 space-y-1">
+                                      {combo.cores.map((cor) => (
+                                        <div key={cor} className="flex items-center justify-between gap-2 text-sm">
+                                          <span className="text-[var(--foreground)]">{cor}</span>
+                                          <label className="flex items-center gap-1.5 text-xs text-[var(--muted)]">
+                                            Qtd
+                                            <input
+                                              type="text"
+                                              inputMode="numeric"
+                                              value={combo.quantidades[cor] ?? "1"}
+                                              onChange={(e) => setComboQtd(combo.id, cor, e.target.value)}
+                                              className="w-12 rounded-md border border-[var(--card-border)] bg-[var(--card)] px-1.5 py-1 text-center text-[var(--foreground)]"
+                                            />
+                                          </label>
+                                        </div>
+                                      ))}
+                                      <div>
+                                        <label className="mt-1.5 block text-[11px] text-[var(--muted)]">Rótulo da cor (no anúncio)</label>
+                                        <input
+                                          value={combo.nome}
+                                          onChange={(e) => setComboNome(combo.id, e.target.value)}
+                                          className="mt-0.5 w-full rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2 py-1 text-sm text-[var(--foreground)]"
+                                        />
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <p className="mt-2 text-xs text-[var(--muted)]">Selecione 2 ou mais cores pra formar o combo.</p>
+                                  )}
+                                </div>
+                              ))}
+
+                              <button
+                                type="button"
+                                onClick={addCombo}
+                                className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+                              >
+                                + Adicionar combinação
+                              </button>
+
+                              {previaVariada.length > 0 ? (
+                                <div className="rounded-xl border border-[var(--card-border)]/70 bg-[var(--muted)]/5 p-3">
+                                  <p className="text-xs font-semibold text-[var(--muted)]">Prévia</p>
+                                  <ul className="mt-2 space-y-1 text-sm">
+                                    {previaVariada.map((p, i) => (
+                                      <li key={i} className="flex items-center justify-between gap-3">
+                                        <span className="text-[var(--foreground)]">
+                                          {p.combo.nome || p.combo.cores.join(" e ") || "—"} · {p.tamanho}{" "}
+                                          <span className="font-mono text-[12px] text-[var(--muted)]">
+                                            ({p.itens.map((i2) => `${i2.qtd}× ${i2.filho?.sku ?? "?"}`).join(" + ")})
+                                          </span>
+                                        </span>
+                                        <span className="text-[var(--muted)]">
+                                          {p.completo ? `~${p.estoqueKits} kits` : "sem SKU nesse tamanho"}
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                      ) : null}
+
+                      {kitErro ? (
+                        <p className={cn("mt-3 rounded-md px-3 py-2 text-sm", DANGER_PREMIUM_SHELL, DANGER_PREMIUM_TEXT_PRIMARY)}>
+                          {kitErro}
+                        </p>
+                      ) : null}
+
+                      <div className="mt-4 flex justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={kitSalvando}
+                          onClick={() => setKitModalAberto(false)}
+                          className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10 disabled:opacity-60"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={kitSalvando || !podeSalvar}
+                          onClick={criarKit}
+                          className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {kitSalvando ? "Criando…" : "Criar kit"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </ModalOverlay>
+            );
+          })()
+        : null}
 
       {!modoAdmin && <FornecedorNav active="produtos" wide />}
     </div>

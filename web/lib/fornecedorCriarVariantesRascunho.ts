@@ -68,6 +68,12 @@ export type Medida = {
   extras?: Record<string, number>;
 };
 
+/** Bloco CORPORAL do rascunho (faixas de–até por tamanho, valores como o usuário
+ * digitou — string). Chave externa = tamanho; interna = "busto_de"/"busto_ate"/
+ * "cintura_de"/"cintura_ate"/"quadril_de"/"quadril_ate"/"altura_de"/"altura_ate".
+ * Espelho do guia corporal do ML — ver lib/medidasCorporais.ts. */
+export type MedidasCorporaisForm = Record<string, Record<string, string>>;
+
 export type Variante = {
   sku: string;
   cor: string;
@@ -102,6 +108,8 @@ export type RascunhoCriarVariantesV1 = {
   tamanhosSelecionados: string[];
   tamanhoCustom: string;
   medidas?: Medida[];
+  /** Bloco corporal (de–até por tamanho) — opcional, rascunhos antigos não têm. */
+  medidasCorporais?: MedidasCorporaisForm;
   topicosMedidaSelecionados?: string[];
   topicosMedidaCustom?: string;
   dataLancamento: string;

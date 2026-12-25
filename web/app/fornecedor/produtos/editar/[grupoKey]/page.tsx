@@ -58,6 +58,8 @@ type Produto = {
   marca?: string | null;
   data_lancamento?: string | null;
   expedicao_override_linha?: string | null;
+  /** Receita do KIT — presença marca a linha como kit (estoque derivado, não editável). */
+  kit_componentes?: { sku: string; quantidade: number }[] | null;
   /** Valores reais (já aplicados em `skus`) dos campos que têm alteração pendente de aprovação. */
   _valores_reais?: Record<string, unknown>;
 };
@@ -1861,14 +1863,22 @@ export default function EditarVariantesPage() {
                   </div>
                   <div>
                     <label className="block text-xs text-neutral-600 dark:text-neutral-400 mb-1.5">Estoque</label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={editEstoque}
-                      onChange={(e) => setEditEstoque(e.target.value)}
-                      placeholder="0"
-                      className="w-full rounded-lg bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-600 text-neutral-900 dark:text-neutral-100 px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-                    />
+                    {/* KIT: estoque é derivado dos componentes por trigger no banco — editar na
+                        mão seria sobrescrito na próxima movimentação e só confundiria. */}
+                    {(editando?.kit_componentes?.length ?? 0) > 0 ? (
+                      <div className="w-full rounded-lg border border-neutral-300 bg-[var(--muted)]/10 px-3 py-2.5 text-sm text-[var(--muted)] dark:border-neutral-600">
+                        {editEstoque || "0"} — calculado dos componentes do kit (não editável)
+                      </div>
+                    ) : (
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={editEstoque}
+                        onChange={(e) => setEditEstoque(e.target.value)}
+                        placeholder="0"
+                        className="w-full rounded-lg bg-white dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-600 text-neutral-900 dark:text-neutral-100 px-3 py-2.5 text-sm focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+                      />
+                    )}
                   </div>
                 </div>
                 <div>

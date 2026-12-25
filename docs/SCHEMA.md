@@ -4766,3 +4766,55 @@ fábrica do problema, confirmada nos dados (DJU001049+, DJU003017+, LAR002006+ e
   NÃO recalcula os kits que o referenciam (kit guarda dimensões escaladas da criação).
 - Scripts: `fn-sku-propagar-campos-compartilhados.sql` (APLICADO) e
   `backfill-variantes-null-herdar-do-pai.sql` (EXECUTADO).
+
+## Medidas CORPORAIS (padrão guia de tamanhos do ML) + fix kit combo sem filho (2026-12-25)
+
+**Kit combo (off-by-one) corrigido**: a RPC `fn_sku_kit_criar_familia` usava a 1ª
+variante da lista pra gerar o PAI e só criava filhos da 2ª em diante — combo único
+criava kit SEM filho (caso real CONKIT002000 no 1º teste ponta-a-ponta do "Cores
+variadas"); com N variantes a última nunca virava filho. Script
+`fix-fn-sku-kit-criar-familia-filho-para-toda-variante.sql` (APLICADO): pai continua
+herdando a receita da 1ª variante mas sem consumi-la — toda variante vira filho
+001..N (loop WITH ORDINALITY; ord=1 insere pai E filho). Validado ao vivo:
+CONKIT002000 (pai) + CONKIT002001 "Preto e Vermelho · ÚNICO" (receita 1× CON001001 +
+1× CON001002, estoque 62 = min dos componentes, herança completa).
+
+**Tamanho de variante: UMA forma só, sempre MAIÚSCULO.** Dado curado em produção
+(14 linhas: "Único"→"ÚNICO" ×2, "UN"→"ÚNICO" ×12 — decisão do Sr Stark: vence a forma
+majoritária, mesmo SKU, nada mais muda) + causa raiz blindada: rotas de EDIÇÃO
+passavam tamanho por `toTitleCase` enquanto o wizard grava upper. Helper único
+`normalizeTamanhoSku` (lib/formatText.ts) aplicado nas 6 rotas que gravam
+`skus.tamanho` (PATCH produto + comparação de mudança, aprovar alteração, admin
+catálogo update, import planilha, criação avulsa, bulk-update). Modal de kit também
+deduplica cor/tamanho sem case (`dedupeSemCase` + `filhoPorCorTamanho` sem case em
+web/app/fornecedor/produtos/page.tsx — "Único"/"ÚNICO" deixava todo combo "sem SKU
+nesse tamanho"). PENDENTE de decisão: produto_tabela_medidas LAR005000 tem chaves
+"UN" e "ÚNICO" com MEDIDAS DIFERENTES (busto 60/cintura 140 vs 30/120) — qual vale é
+decisão do dono do dado, não fundir automaticamente.
+
+**Medidas corporais** — o ML usa 2 guias: da PEÇA (CLOTHING_MEASURE, GARMENT_*_FROM,
+valor único — já coberto) e CORPORAL (BODY_MEASURE, faixas de–até do corpo de quem
+veste — era o que faltava). Estrutura confirmada lendo guia corporal REAL em produção
+(chart 20025581 "Vestidos Consenso Feminino"): CHEST/WAIST/HIP_CIRCUMFERENCE_FROM/TO
++ PERSON_HEIGHT_FROM/TO.
+- **Coluna nova `produto_tabela_medidas.medidas_corporais jsonb`** (script
+  `add-medidas-corporais-produto-tabela-medidas.sql`, APLICADO):
+  `{ "P": {"busto_de":78,"busto_ate":86,"cintura_de":..,"quadril_de":..,"altura_de":..} }`
+  — chaves de tamanho MAIÚSCULAS. Espelho em `detalhes_produto_json.medidas.corporais`
+  no pai (é de onde a publicação lê).
+- **lib/medidasCorporais.ts**: tipos, parse/validação, mapeamento
+  campo↔atributo ML (`ATRIBUTO_ML_CORPORAL`), `corporalLinhaCompletaParaMl` (as 4
+  faixas completas com de ≤ até). Testes em medidasCorporais.test.ts.
+- **Wizard (criar-variantes)**: aba Medidas ganhou o bloco "Medidas corporais (de quem
+  veste) · padrão Mercado Livre" — grade por tamanho × 4 campos × de/até; linhas
+  derivam automaticamente dos tamanhos da tabela da peça; entra no rascunho
+  (`medidasCorporais` em RascunhoCriarVariantesV1) e na edição (carrega da tabela).
+- **Fluxo de escrita**: `TabelaMedidasPayload.medidas_corporais` transita por
+  multivariante/PATCH produto/PUT tabela-medidas/aprovar → `upsertProdutoTabelaMedidas`
+  (só toca a coluna quando o payload traz o campo — payload antigo não apaga).
+- **Publicação ML**: `mlCriarGuiaMedidasCorporal` (BODY_MEASURE) em
+  mercadoLivreApiClient.ts; publicar-anuncio prefere a guia CORPORAL quando as faixas
+  estão completas pra todos os tamanhos com medida (é a guia do "descubra seu
+  tamanho"), senão cai pra guia da peça como sempre — zero regressão.
+  `mlGuiaMedidasCompleta` agora reconhece chart BODY (senão guia corporal cacheada
+  seria "incompleta" pro conjunto da peça e recriada a cada publicação).

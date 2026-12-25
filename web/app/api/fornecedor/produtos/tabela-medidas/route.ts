@@ -120,6 +120,9 @@ export async function PUT(req: Request) {
         medidas: {
           ...medidasAtual,
           linhas: linhasMedidas,
+          // Espelha o bloco corporal no json do pai — é daqui que a publicação no ML lê
+          // pra criar a guia BODY_MEASURE. Só mexe quando o payload traz o campo.
+          ...(payload.medidas_corporais !== undefined ? { corporais: payload.medidas_corporais } : {}),
         },
       });
       await supabaseAdmin

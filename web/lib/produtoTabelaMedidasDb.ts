@@ -6,6 +6,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export type TabelaMedidasRow = {
   tipo_produto: string;
   medidas: Record<string, Record<string, number>>;
+  /** Bloco corporal (faixas de–até por tamanho, formato do guia BODY_MEASURE do ML) —
+   * ver lib/medidasCorporais.ts. null/ausente = fornecedor ainda não preencheu. */
+  medidas_corporais?: Record<string, Record<string, number>> | null;
 };
 
 export type TabelaMedidasUpsertContext = {
@@ -78,7 +81,7 @@ export async function getProdutoTabelaMedidas(
   const gk = grupoKey.trim().toUpperCase();
   const { data, error } = await sb
     .from("produto_tabela_medidas")
-    .select("tipo_produto, medidas")
+    .select("tipo_produto, medidas, medidas_corporais")
     .eq("grupo_key", gk)
     .maybeSingle();
   if (error) throw error;
@@ -86,6 +89,7 @@ export async function getProdutoTabelaMedidas(
   return {
     tipo_produto: data.tipo_produto ?? "generico",
     medidas: (data.medidas as Record<string, Record<string, number>>) ?? {},
+    medidas_corporais: (data.medidas_corporais as Record<string, Record<string, number>> | null) ?? null,
   };
 }
 
@@ -138,11 +142,14 @@ export async function upsertProdutoTabelaMedidas(
   ctx?: TabelaMedidasUpsertContext
 ): Promise<void> {
   const gk = grupoKey.trim().toUpperCase();
-  const base = {
+  const base: Record<string, unknown> = {
     tipo_produto: payload.tipo_produto,
     medidas: payload.medidas,
     atualizado_em: new Date().toISOString(),
   };
+  // Só toca a coluna quando o payload traz o bloco — payload antigo (sem o campo) não
+  // apaga um corporal já salvo por outra tela.
+  if (payload.medidas_corporais !== undefined) base.medidas_corporais = payload.medidas_corporais;
 
   const canonical = { grupo_key: gk, ...base };
   const { error: canonicalErr } = await sb

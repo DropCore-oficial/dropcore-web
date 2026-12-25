@@ -1,10 +1,15 @@
 import type { Medida } from "@/lib/fornecedorCriarVariantesRascunho";
 import { ordenarTamanhosLista } from "@/lib/fornecedorVariantesUi";
 import { getColunasTabelaMedidas, inferirTipo, type TipoProduto } from "@/lib/tipoProduto";
+import { parseMedidasCorporaisRecord } from "@/lib/medidasCorporais";
 
 export type TabelaMedidasPayload = {
   tipo_produto: string;
   medidas: Record<string, Record<string, number>>;
+  /** Bloco corporal (faixas de–até por tamanho, formato do guia BODY_MEASURE do ML) —
+   * ver lib/medidasCorporais.ts. Opcional: payload antigo sem o campo não mexe no que
+   * já está salvo. */
+  medidas_corporais?: Record<string, Record<string, number>> | null;
 };
 
 function normalizeTopico(s: string): string {
@@ -143,7 +148,11 @@ export function parseTabelaMedidasRecord(raw: unknown): TabelaMedidasPayload | n
     if (Object.keys(row).length > 0) medidas[tamanho.trim().toUpperCase()] = row;
   }
   if (Object.keys(medidas).length === 0) return null;
-  return { tipo_produto: tipo, medidas };
+  const out: TabelaMedidasPayload = { tipo_produto: tipo, medidas };
+  if ("medidas_corporais" in tm) {
+    out.medidas_corporais = parseMedidasCorporaisRecord(tm.medidas_corporais);
+  }
+  return out;
 }
 
 export function medidasFormToTabelaMedidas(

@@ -10,6 +10,7 @@ import { loadSkusGrupoFornecedor } from "@/lib/skuGrupoLoad";
 import { syncMercadoLivreEstoqueSkusSeller } from "@/lib/sellerMercadoLivreSyncEstoque";
 import { syncTiktokShopEstoqueSkusSeller } from "@/lib/tiktokShopSyncEstoque";
 import { pushEstoqueToFornecedorMercadoLivre } from "@/lib/fornecedorMercadoLivreSyncEstoquePush";
+import { parseKitComponentes } from "@/lib/kitComponentes";
 
 function skuGrupoRowMinimo(sku: string, estoqueAtual: number | null): SkuGrupoRow {
   return {
@@ -91,12 +92,49 @@ export function dispararSyncEstoqueFornecedorGrupo(
   );
 }
 
+/** SKUs de KIT cuja receita usa algum dos componentes alterados — o estoque do kit é
+ * derivado por trigger no banco (muda JUNTO com o componente), então o push imediato
+ * pro ML/TikTok precisa levar o kit na mesma leva; sem isso o anúncio do kit só
+ * atualizaria no próximo ciclo do cron (~5 min de janela de overselling do kit). */
+async function skusDeKitQueUsamComponentes(
+  orgId: string,
+  fornecedorId: string,
+  componentCodes: string[],
+): Promise<string[]> {
+  if (componentCodes.length === 0) return [];
+  const { data, error } = await supabaseAdmin
+    .from("skus")
+    .select("sku, kit_componentes")
+    .eq("org_id", orgId)
+    .eq("fornecedor_id", fornecedorId)
+    .not("kit_componentes", "is", null);
+  if (error || !data?.length) return [];
+
+  const mudados = new Set(componentCodes);
+  const extras: string[] = [];
+  for (const row of data) {
+    const receita = parseKitComponentes((row as { kit_componentes?: unknown }).kit_componentes);
+    if (!receita) continue;
+    const kitSku = String((row as { sku?: string }).sku ?? "").toUpperCase();
+    if (!kitSku || mudados.has(kitSku)) continue;
+    if (receita.some((c) => mudados.has(c.sku.toUpperCase()))) extras.push(kitSku);
+  }
+  return extras;
+}
+
 /** Após venda ou reposição — empurra saldo DropCore pro ML do armazém e de todos os sellers. */
 export async function syncEstoqueFornecedorSkus(
   opts: SyncEstoqueOutboundOpts & { skuCodes: string[] },
 ): Promise<{ sellers: number; fornecedorMlOk: number }> {
-  const skuCodes = opts.skuCodes.map((s) => s.trim().toUpperCase()).filter(Boolean);
+  let skuCodes = opts.skuCodes.map((s) => s.trim().toUpperCase()).filter(Boolean);
   if (skuCodes.length === 0) return { sellers: 0, fornecedorMlOk: 0 };
+
+  try {
+    const kitsAfetados = await skusDeKitQueUsamComponentes(opts.orgId, opts.fornecedorId, skuCodes);
+    if (kitsAfetados.length > 0) skuCodes = [...skuCodes, ...kitsAfetados];
+  } catch (e: unknown) {
+    console.error("[syncEstoqueFornecedorSkus] expandir kits:", e);
+  }
 
   let fornecedorMlOk = 0;
   if (!opts.skipFornecedorPush) {
@@ -240,6 +278,29 @@ export async function syncEstoqueFornecedorGrupo(
     } catch (e: unknown) {
       console.error("[syncMercadoLivreEstoqueSkusSeller]", sellerId, grupoKey, e);
     }
+  }
+
+  // Kits que usam componentes deste grupo moram em OUTRO grupo (DIEKIT...), então o
+  // push por grupo acima não os carrega — roda uma leva extra só com eles.
+  try {
+    const { data: rowsGrupo } = await supabaseAdmin
+      .from("skus")
+      .select("sku")
+      .eq("org_id", opts.orgId)
+      .eq("fornecedor_id", opts.fornecedorId)
+      .like("sku", `${grupoKey.length >= 3 ? grupoKey.slice(0, -3) : grupoKey}%`);
+    const componentCodes = (rowsGrupo ?? []).map((r) => String((r as { sku?: string }).sku ?? "").toUpperCase());
+    const kitsAfetados = await skusDeKitQueUsamComponentes(opts.orgId, opts.fornecedorId, componentCodes);
+    if (kitsAfetados.length > 0) {
+      await syncEstoqueFornecedorSkus({
+        orgId: opts.orgId,
+        fornecedorId: opts.fornecedorId,
+        skuCodes: kitsAfetados,
+        skipFornecedorPush: opts.skipFornecedorPush,
+      });
+    }
+  } catch (e: unknown) {
+    console.error("[syncEstoqueFornecedorGrupo] kits do grupo:", grupoKey, e);
   }
 
   return { sellers: synced, fornecedorMlOk };

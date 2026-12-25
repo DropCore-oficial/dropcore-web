@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
-import { toTitleCase } from "@/lib/formatText";
+import { toTitleCase, normalizeTamanhoSku } from "@/lib/formatText";
 import { assertPodeAtivarMaisSkus } from "@/lib/planos";
 
 export const runtime = "nodejs";
@@ -44,7 +44,7 @@ function normalizeRow(row: Record<string, unknown>): Record<string, unknown> | n
     const v = row[k];
     if (textKeys.includes(k as typeof textKeys[number])) {
       if (v == null || v === "") out[k] = null;
-      else out[k] = toTitleCase(String(v));
+      else out[k] = k === "tamanho" ? normalizeTamanhoSku(String(v)) : toTitleCase(String(v));
     } else if (numKeys.includes(k as typeof numKeys[number])) {
       out[k] = parseNum(v);
     }

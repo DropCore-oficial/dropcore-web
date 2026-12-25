@@ -19,10 +19,12 @@ import {
   mlAtualizarDescricao,
   mlBuscarAtributosCategoria,
   mlCriarGuiaMedidas,
+  mlCriarGuiaMedidasCorporal,
   mlBuscarIdValorAtributo,
   mlBuscarStatusItem,
   mlGuiaMedidasCompleta,
 } from "@/lib/mercadoLivreApiClient";
+import { parseMedidasCorporaisRecord, corporalLinhaCompletaParaMl } from "@/lib/medidasCorporais";
 import { sellerCustoTotalPagoUnitario } from "@/lib/sellerCustoTotalPago";
 import { aplicarEstoqueSegurancaMl } from "@/lib/skuGrupoEstoqueCalculo";
 import { PESO_KG_MIN_PLAUSIVEL } from "@/lib/skuPesoPlausivel";
@@ -130,6 +132,15 @@ export async function POST(req: Request) {
     if (typeof linha.cintura === "number") row.cintura = linha.cintura;
     if (typeof linha.quadril === "number") row.quadril = linha.quadril;
     if (Object.keys(row).length > 0) medidaPorTamanho.set(tam, row);
+  }
+  // Bloco CORPORAL (faixas de–até de quem veste, formato do guia BODY_MEASURE do ML) —
+  // gravado em `detalhes.medidas.corporais` pelo cadastro. Quando completo, a guia
+  // corporal tem preferência sobre a da peça (é a que o ML usa no "descubra seu
+  // tamanho"); incompleto/ausente → fluxo da peça como sempre, zero regressão.
+  const corporais = parseMedidasCorporaisRecord((detalhes?.medidas as { corporais?: unknown } | undefined)?.corporais);
+  const corporalPorTamanho = new Map<string, Record<string, number>>();
+  for (const [tam, row] of Object.entries(corporais ?? {})) {
+    if (corporalLinhaCompletaParaMl(row)) corporalPorTamanho.set(tam, row);
   }
   if (!mercadoLivre?.categoryId) {
     return NextResponse.json(
@@ -280,7 +291,12 @@ export async function POST(req: Request) {
       const linhasComMedida = tamanhosComMedida.map((t) => ({ tamanho: t, ...medidaPorTamanho.get(t)! }));
       const marcaAtributo = mercadoLivre.atributos?.find((a) => a.id === "BRAND")?.valueName;
       const generoAtributo = mercadoLivre.atributos?.find((a) => a.id === "GENDER")?.valueName;
-      if (linhasComMedida.length > 0 && marcaAtributo && generoAtributo) {
+      // Corporal só substitui a guia da peça quando cobre TODOS os tamanhos que a guia
+      // da peça cobriria (e qualquer tamanho extra que só o corporal tenha) — guia
+      // corporal com menos tamanhos deixaria variante sem SIZE_GRID_ROW_ID.
+      const usarCorporal =
+        corporalPorTamanho.size > 0 && tamanhosComMedida.every((t) => corporalPorTamanho.has(t));
+      if ((linhasComMedida.length > 0 || corporalPorTamanho.size > 0) && marcaAtributo && generoAtributo) {
         const generoId = await mlBuscarIdValorAtributo(mercadoLivre.categoryId, "GENDER", generoAtributo);
         if (generoId) {
           // Achado real 2026-11-25 (Consenso, vestido "tamanho único"): `SIZE` e
@@ -289,7 +305,43 @@ export async function POST(req: Request) {
           // `mlCriarGuiaMedidas` sobre o fallback pra "M" quando não existe valor compatível).
           const atributoTamanhoGuia = categoriaAtributos.find((a) => a.id === "SIZE");
           const atributoFiltrableSizeGuia = categoriaAtributos.find((a) => a.id === "FILTRABLE_SIZE");
-          const resultadoGuia = await mlCriarGuiaMedidas(
+
+          // Guia CORPORAL primeiro (faixas de–até de quem veste — é a que o ML usa no
+          // "descubra seu tamanho"). Se o ML recusar, cai pra guia da peça logo abaixo
+          // sem interromper a publicação (mesmo espírito do fallback que já existe).
+          if (usarCorporal) {
+            const tamanhosCorporais = Array.from(corporalPorTamanho.keys());
+            const resultadoCorporal = await mlCriarGuiaMedidasCorporal(
+              {
+                nome: `${grupoKey}-${seller.id.slice(0, 8)}-${Date.now().toString(36)} C${ordenarTamanhosLista(tamanhosCorporais).join("")} - ${titulo}`,
+                domainId: mercadoLivre.domainId,
+                marca: marcaAtributo,
+                generoId,
+                generoNome: generoAtributo,
+                linhas: tamanhosCorporais.map((t) => ({ tamanho: t, row: corporalPorTamanho.get(t)! })),
+                valoresPermitidosTamanho: atributoTamanhoGuia?.valoresPermitidos,
+                valoresPermitidosFiltrableSize: atributoFiltrableSizeGuia?.valoresPermitidos,
+              },
+              ctx
+            );
+            if (resultadoCorporal.ok) {
+              guiaMedidas = { chartId: resultadoCorporal.chartId, rowIdPorTamanho: resultadoCorporal.rowIdPorTamanho };
+              const { error: cacheErr } = await supabaseAdmin.rpc("fn_seller_produto_ml_guia_medidas_cache_upsert", {
+                p_seller_id: seller.id,
+                p_org_id: seller.org_id,
+                p_grupo_key: grupoKey,
+                p_ml_chart_id: resultadoCorporal.chartId,
+                p_rows_por_tamanho: resultadoCorporal.rowIdPorTamanho,
+              });
+              if (cacheErr) console.error("[publicar-anuncio] guia_medidas_cache_upsert (corporal):", grupoKey, cacheErr.message);
+            } else {
+              console.error("[publicar-anuncio] mlCriarGuiaMedidasCorporal falhou (caindo pra guia da peça):", grupoKey, resultadoCorporal.erro);
+            }
+          }
+
+          const resultadoGuia = guiaMedidas || linhasComMedida.length === 0
+            ? null
+            : await mlCriarGuiaMedidas(
             {
               // `grupoKey` + pedaço do seller.id sempre primeiro (nunca cortado pelo limite de
               // 60 caracteres do ML) — sem isso, dois SELLERS DIFERENTES publicando o MESMO
@@ -319,7 +371,7 @@ export async function POST(req: Request) {
             },
             ctx
           );
-          if (resultadoGuia.ok) {
+          if (resultadoGuia?.ok) {
             guiaMedidas = { chartId: resultadoGuia.chartId, rowIdPorTamanho: resultadoGuia.rowIdPorTamanho };
             // Salva na hora — antes de tentar publicar qualquer variante. Se tudo falhar
             // depois, a próxima tentativa encontra essa guia em vez de recriar e colidir.
@@ -331,9 +383,13 @@ export async function POST(req: Request) {
               p_rows_por_tamanho: resultadoGuia.rowIdPorTamanho,
             });
             if (cacheErr) console.error("[publicar-anuncio] guia_medidas_cache_upsert:", grupoKey, cacheErr.message);
-          } else {
+          } else if (resultadoGuia) {
             guiaMedidasDiagnostico = `Mercado Livre recusou criar a guia de medidas: ${resultadoGuia.erro}`;
             console.error("[publicar-anuncio] mlCriarGuiaMedidas falhou:", grupoKey, resultadoGuia.erro);
+          } else if (!guiaMedidas) {
+            // Corporal recusada E sem medidas da peça pra cair de fallback.
+            guiaMedidasDiagnostico =
+              "Mercado Livre recusou a guia corporal e o produto não tem medidas da peça cadastradas pra usar no lugar.";
           }
         } else {
           guiaMedidasDiagnostico = `Não achei o id do valor "${generoAtributo}" pro atributo Gênero nessa categoria.`;

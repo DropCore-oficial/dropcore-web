@@ -4,7 +4,7 @@
 import { NextResponse } from "next/server";
 import { resolverFornecedorContexto } from "@/lib/fornecedorAuth";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { toTitleCase } from "@/lib/formatText";
+import { toTitleCase, normalizeTamanhoSku } from "@/lib/formatText";
 import { mergeDetalhesProdutoJson } from "@/lib/detalhesProdutoJson";
 import { parseTabelaMedidasRecord } from "@/lib/fornecedorTabelaMedidas";
 import { upsertProdutoTabelaMedidas } from "@/lib/produtoTabelaMedidasDb";
@@ -31,7 +31,8 @@ function valorNormalizadoComparacao(k: string, v: unknown): unknown {
   if (typeof v === "string") {
     const s = v.trim();
     if (!s) return null;
-    if (["nome_produto", "categoria", "cor", "tamanho", "dimensoes_pacote"].includes(k)) {
+    if (k === "tamanho") return normalizeTamanhoSku(s);
+    if (["nome_produto", "categoria", "cor", "dimensoes_pacote"].includes(k)) {
       return toTitleCase(s);
     }
     return s;
@@ -127,7 +128,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         // Maiúscula Em Cada Palavra até no meio da frase (achado real 2026-11-18: descrição
         // em tópicos da Smooth virou um parágrafo só, "misturada", depois de salvar).
         const trimOnly = ["link_fotos", "imagem_url", "descricao", "ncm", "origem", "cest", "expedicao_override_linha"];
-        clean[k] = v == null || v === "" ? null : (trimOnly.includes(k as typeof trimOnly[number]) ? v.trim() || null : toTitleCase(v));
+        clean[k] =
+          v == null || v === ""
+            ? null
+            : k === "tamanho"
+              ? normalizeTamanhoSku(v)
+              : trimOnly.includes(k as typeof trimOnly[number])
+                ? v.trim() || null
+                : toTitleCase(v);
       } else if (numFields.includes(k as typeof numFields[number])) {
         if (v == null || v === "") clean[k] = null;
         else if (typeof v === "number" && Number.isFinite(v)) clean[k] = v;

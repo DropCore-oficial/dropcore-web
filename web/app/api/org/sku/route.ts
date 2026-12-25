@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { requireMePermission, OrgAuthError, orgErrorHttpStatus } from "@/lib/apiOrgAuth";
-import { toTitleCase } from "@/lib/formatText";
+import { toTitleCase, normalizeTamanhoSku } from "@/lib/formatText";
 import { assertPodeAtivarMaisSkus } from "@/lib/planos";
 import { logAdminAction } from "@/lib/adminAuditLog";
 
@@ -102,7 +102,7 @@ export async function POST(req: Request) {
       const out: Record<string, unknown> = { ...it, org_id };
       for (const key of textKeys) {
         if (out[key] != null && typeof out[key] === "string" && (out[key] as string).trim()) {
-          out[key] = toTitleCase(out[key]);
+          out[key] = key === "tamanho" ? normalizeTamanhoSku(out[key]) : toTitleCase(out[key]);
         }
       }
       for (const key of dimKeys) {
