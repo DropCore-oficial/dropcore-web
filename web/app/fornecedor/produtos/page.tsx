@@ -1274,7 +1274,7 @@ export default function FornecedorProdutosPage() {
                                             ? BRL_CUSTO_FORNECEDOR.format(cdFulfillmentTaxa)
                                             : `${BRL_CUSTO_FORNECEDOR.format(0)} (isento)`}
                                         </span>
-                                        <span className="text-[var(--muted)]"> / pedido</span>
+                                        <span className="text-[var(--muted)]"> / peça</span>
                                       </span>
                                       <HelpBubble
                                         open={helpCdTaxaKey === g.paiKey}
@@ -1283,8 +1283,9 @@ export default function FornecedorProdutosPage() {
                                         ariaLabel="Sobre a taxa de fulfillment do CD"
                                       >
                                         <p>
-                                          Taxa cobrada <strong className="text-[var(--foreground)]">1x por pedido</strong>{" "}
-                                          que sair do Centro de Distribuição com produto seu — não é por unidade/peça.
+                                          Taxa cobrada <strong className="text-[var(--foreground)]">por peça</strong> que
+                                          sair do Centro de Distribuição — multiplica pela quantidade: um kit de 2 peças
+                                          (ou um pedido de 2 unidades) paga 2×, de 3 paga 3×.
                                         </p>
                                         <p className="mt-2">
                                           Sai do seu repasse (o que você recebe), nunca do valor que o seller paga.

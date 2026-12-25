@@ -199,10 +199,11 @@ export default function FornecedorCdPage() {
             </p>
             {cdFulfillmentTaxa != null && (
               <p className="max-w-xl text-sm leading-relaxed text-[var(--muted)]">
-                Taxa de fulfillment por pedido:{" "}
+                Taxa de fulfillment por peça:{" "}
                 <strong className="text-[var(--foreground)]">
                   {cdFulfillmentTaxa > 0 ? BRL.format(cdFulfillmentTaxa) : `${BRL.format(0)} (isento)`}
                 </strong>
+                {cdFulfillmentTaxa > 0 && <span className="text-[var(--muted)]"> (multiplica pela quantidade de peças do pedido)</span>}
               </p>
             )}
           </div>

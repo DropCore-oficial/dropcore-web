@@ -492,7 +492,7 @@ export default function AdminEmpresasPage() {
                   {emp.opera_no_cd && (
                     <div className="mt-3 border-t border-[var(--card-border)] pt-3">
                       <label htmlFor={`cd-taxa-${emp.id}`} className="text-[12px] text-[var(--muted)] block mb-1">
-                        Taxa de fulfillment por pedido (R$) — 0 = isento
+                        Taxa de fulfillment por peça (R$) — 0 = isento
                       </label>
                       <div className="flex items-center gap-2 flex-wrap">
                         <Input
@@ -519,7 +519,7 @@ export default function AdminEmpresasPage() {
                         <span className="text-[11px] text-[var(--muted)]">
                           {(emp.cd_fulfillment_taxa_valor ?? 0) === 0
                             ? "R$ 0,00 (isento)"
-                            : `Hoje: R$ ${(emp.cd_fulfillment_taxa_valor ?? 0).toFixed(2).replace(".", ",")} por pedido`}
+                            : `Hoje: R$ ${(emp.cd_fulfillment_taxa_valor ?? 0).toFixed(2).replace(".", ",")} por peça`}
                         </span>
                       </div>
                     </div>

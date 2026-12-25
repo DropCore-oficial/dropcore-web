@@ -48,6 +48,11 @@ export async function executeBlockSale(input: BlockSaleInput): Promise<BlockSale
 
   // Taxa de fulfillment do CD: capturada aqui (cópia de fornecedores.cd_fulfillment_taxa_valor)
   // pra não retroagir se a taxa mudar depois. Deduzida do valor_fornecedor só no repasse.
+  // POR PEÇA FÍSICA (decisão do Sr Stark 2026-12-25): o CD separa/embala cada peça, então
+  // a taxa multiplica pela quantidade total de peças do fornecedor nesse pedido — kit de 2
+  // peças paga 2×, pedido de 3 unidades paga 3×. Antes cobrava 1× fixo por pedido
+  // (subcobrava todo pedido multi-peça, não só kit). Calculado aqui (lugar único) somando
+  // pedido_itens, pra cobrir todos os fluxos de venda sem tocar em cada chamador.
   let valor_fulfillment_dropcore = 0;
   if (input.fornecedor_id) {
     const { data: fornecedorCd } = await supabaseAdmin
@@ -57,7 +62,18 @@ export async function executeBlockSale(input: BlockSaleInput): Promise<BlockSale
       .eq("org_id", input.org_id)
       .single();
     if (fornecedorCd?.opera_no_cd) {
-      valor_fulfillment_dropcore = Math.max(0, toNum(fornecedorCd.cd_fulfillment_taxa_valor));
+      const taxaUnit = Math.max(0, toNum(fornecedorCd.cd_fulfillment_taxa_valor));
+      let qtdPecas = 1; // fallback (bloqueio avulso sem pedido/itens) = 1 peça
+      if (taxaUnit > 0 && input.pedido_id) {
+        const { data: itens } = await supabaseAdmin
+          .from("pedido_itens")
+          .select("quantidade")
+          .eq("pedido_id", input.pedido_id)
+          .eq("fornecedor_id", input.fornecedor_id);
+        const soma = (itens ?? []).reduce((acc, it) => acc + Math.max(0, Math.round(toNum(it.quantidade))), 0);
+        if (soma > 0) qtdPecas = soma;
+      }
+      valor_fulfillment_dropcore = Math.round(taxaUnit * qtdPecas * 100) / 100;
     }
   }
 
