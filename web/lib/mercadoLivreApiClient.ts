@@ -65,6 +65,21 @@ export function roasObjetivoEquivalente(acosPct: number): number {
   return Math.round((100 / acosPct) * 10) / 10;
 }
 
+/** Limite do ML pra `title` e `family_name` de item — acima disso o campo inteiro é
+ * recusado, não truncado (achado real 2026-12-25: nome de kit com 69 chars derrubou as 5
+ * variantes com "body.required_fields [family_name]"). */
+export const ML_TITULO_MAX_CHARS = 60;
+
+/** Trunca título/family_name pro limite do ML cortando em palavra inteira (nunca no meio);
+ * se a primeira palavra sozinha já estourar, corta seco no limite. */
+export function truncarTituloMl(texto: string, max: number = ML_TITULO_MAX_CHARS): string {
+  const t = texto.trim();
+  if (t.length <= max) return t;
+  const corte = t.slice(0, max + 1);
+  const ultimoEspaco = corte.lastIndexOf(" ");
+  return (ultimoEspaco > 0 ? corte.slice(0, ultimoEspaco) : t.slice(0, max)).trim();
+}
+
 /** Link direto pra tela de mediação/reclamação dentro da Central de Vendedores — achado
  * ao vivo (2026-08-25), navegando manualmente numa reclamação real. Só funciona pra quem
  * já está logado como aquele seller na conta do Mercado Livre (é onde ele consegue ver a

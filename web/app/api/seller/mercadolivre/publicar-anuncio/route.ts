@@ -23,6 +23,7 @@ import {
   mlBuscarIdValorAtributo,
   mlBuscarStatusItem,
   mlGuiaMedidasCompleta,
+  truncarTituloMl,
 } from "@/lib/mercadoLivreApiClient";
 import { parseMedidasCorporaisRecord, corporalLinhaCompletaParaMl } from "@/lib/medidasCorporais";
 import { parseEquivalenciasRecord, expandirEquivalenciaMl } from "@/lib/equivalenciaTamanhoMl";
@@ -568,7 +569,15 @@ export async function POST(req: Request) {
     if (valorCorPrincipal) atributosVariante.push({ id: "MAIN_COLOR", valueName: valorCorPrincipal });
 
     const custoTotal = sellerCustoTotalPagoUnitario(r.custo_base, r.custo_dropcore)!;
-    const tituloVariante = [titulo, r.cor, r.tamanho].filter((p) => p && p.trim()).join(" ").trim();
+    // ML aceita no máximo 60 caracteres em title/family_name — acima disso recusa o campo
+    // inteiro (achado real 2026-12-25: "Kit 2 Vestidos Iguais Evangelico Feminino Midi
+    // Decote V Fenda Lateral" = 69 chars; o family_name foi recusado, o fallback mandou o
+    // título ainda maior e o ML devolveu "body.required_fields [family_name]" nas 5
+    // variantes — nenhum nome tinha passado de 60 até o kit alongar o nome do produto).
+    // Corta em palavra inteira, nunca no meio.
+    const tituloVariante = truncarTituloMl(
+      [titulo, r.cor, r.tamanho].filter((p) => p && p.trim()).join(" ").trim()
+    );
     // Descrição é texto livre do fornecedor, direto — decisão explícita 2026-11-18: antes o
     // sistema colava fragmentos (diferencial/indicação/observações), o fornecedor não tinha
     // como escrever uma descrição coesa. É um campo ÚNICO por produto (preenchido uma vez,
@@ -604,7 +613,7 @@ export async function POST(req: Request) {
     // sempre, no combo já comprovado ao vivo que funciona com guia de medidas (achado real
     // 2026-11-25, Noblesse 2ª tentativa, ver abaixo): `titulo` omitido junto — força o
     // agrupamento de propósito, não depende só de sorte do catálogo do ML.
-    const familyNamePreferido = titulo;
+    const familyNamePreferido = truncarTituloMl(titulo);
     const omitirTituloPreferido = exigeGuiaMedidas;
     let resultado = await mlCriarAnuncio(
       { ...baseAnuncio, titulo: omitirTituloPreferido ? undefined : baseAnuncio.titulo, familyName: familyNamePreferido },
