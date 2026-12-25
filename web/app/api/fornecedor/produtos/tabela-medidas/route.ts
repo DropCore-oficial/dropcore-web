@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { resolverFornecedorContexto } from "@/lib/fornecedorAuth";
 import { parseTabelaMedidasRecord, tamanhosFaltantesNaTabelaMedidas } from "@/lib/fornecedorTabelaMedidas";
+import { tamanhosFaltandoCorporal } from "@/lib/medidasCorporais";
 import { mergeDetalhesProdutoJson } from "@/lib/detalhesProdutoJson";
 import { ordenarTamanhosLista } from "@/lib/fornecedorVariantesUi";
 import {
@@ -44,7 +45,9 @@ export async function GET(req: Request) {
     );
 
     return NextResponse.json({
-      aprovada: aprovada ? { tipo_produto: aprovada.tipo_produto, medidas: aprovada.medidas } : null,
+      aprovada: aprovada
+        ? { tipo_produto: aprovada.tipo_produto, medidas: aprovada.medidas, medidas_corporais: aprovada.medidas_corporais ?? null }
+        : null,
       pendente,
     });
   } catch (e: unknown) {
@@ -86,11 +89,20 @@ export async function PUT(req: Request) {
     const tamanhosEsperados = ordenarTamanhosLista(
       [...new Set((skusGrupo ?? []).map((s) => String(s.tamanho ?? "").trim().toUpperCase()).filter(Boolean))]
     );
-    const faltando = tamanhosFaltantesNaTabelaMedidas(payload.medidas, tamanhosEsperados);
-    if (faltando.length > 0) {
+    // Quem manda é o preenchimento: basta UMA das duas tabelas completa pra todos os
+    // tamanhos (peça em cm OU corporal com as 4 faixas de–até).
+    const temPeca = Object.keys(payload.medidas).length > 0;
+    const faltandoPeca = temPeca ? tamanhosFaltantesNaTabelaMedidas(payload.medidas, tamanhosEsperados) : null;
+    const faltandoCorporal = payload.medidas_corporais
+      ? tamanhosFaltandoCorporal(payload.medidas_corporais, tamanhosEsperados)
+      : null;
+    const pecaOk = faltandoPeca !== null && faltandoPeca.length === 0;
+    const corporalOk = faltandoCorporal !== null && faltandoCorporal.length === 0;
+    if (!pecaOk && !corporalOk) {
+      const faltando = faltandoCorporal ?? faltandoPeca ?? tamanhosEsperados;
       return NextResponse.json(
         {
-          error: `Preencha medidas para todos os tamanhos do produto. Faltam: ${faltando.join(", ")}.`,
+          error: `Complete UMA das tabelas para todos os tamanhos (peça em cm OU as 4 faixas corporais de–até). Faltam: ${faltando.join(", ")}.`,
           tamanhos_faltando: faltando,
         },
         { status: 400 }

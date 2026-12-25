@@ -10,6 +10,7 @@ import {
   tabelaMedidasFromDetalhesJson,
 } from "@/lib/fornecedorTabelaMedidas";
 import { getProdutoTabelaMedidas, orgPossuiGrupoSku } from "@/lib/produtoTabelaMedidasDb";
+import { parseMedidasCorporaisRecord } from "@/lib/medidasCorporais";
 import { resolverDetalhesProdutoJson } from "@/lib/detalhesProdutoJson";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -97,11 +98,22 @@ export async function GET(req: Request) {
         ? padTabelaMedidasComTamanhos(merged.medidas, tamanhosVariante)
         : merged?.medidas ?? null;
 
+    // Bloco CORPORAL (faixas de–até de quem veste) — tela do seller mostra o que
+    // existir: só peça, só corporal, ou os dois (decisão do Sr Stark 2026-12-25).
+    const corporais =
+      parseMedidasCorporaisRecord(row?.medidas_corporais) ??
+      parseMedidasCorporaisRecord((detalhes?.medidas as { corporais?: unknown } | undefined)?.corporais);
+
+    const temPeca = medidasPad != null && Object.keys(medidasPad).length > 0 &&
+      Object.values(medidasPad).some((r) => Object.keys(r ?? {}).length > 0);
+
     return NextResponse.json({
       aprovada:
-        merged && medidasPad
-          ? { tipo_produto: merged.tipo_produto, medidas: medidasPad }
-          : null,
+        merged && medidasPad && temPeca
+          ? { tipo_produto: merged.tipo_produto, medidas: medidasPad, medidas_corporais: corporais }
+          : corporais
+            ? { tipo_produto: merged?.tipo_produto ?? "generico", medidas: {}, medidas_corporais: corporais }
+            : null,
     });
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Erro inesperado" }, { status: 500 });

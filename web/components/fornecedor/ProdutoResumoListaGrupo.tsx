@@ -71,10 +71,6 @@ function asText(v: unknown): string {
   return typeof v === "string" ? v.trim() : "";
 }
 
-function asStrList(v: unknown): string[] {
-  if (!Array.isArray(v)) return [];
-  return v.filter((x): x is string => typeof x === "string").map((s) => s.trim()).filter(Boolean);
-}
 
 function trunc(s: string, max: number): string {
   const t = s.trim();
@@ -186,6 +182,8 @@ export function ProdutoResumoListaGrupo({
     tipo: string;
     preenchidas: number;
     total: number;
+    temPeca: boolean;
+    temCorporal: boolean;
   } | null>(null);
   const [medidasPayload, setMedidasPayload] = useState<TabelaMedidasPayload | null>(null);
   const [medidasLoading, setMedidasLoading] = useState(true);
@@ -220,13 +218,30 @@ export function ProdutoResumoListaGrupo({
           if (fromJson) fonte = fromJson;
         }
         const medidas = fonte?.medidas ?? {};
+        // Modelo 2026-12-25: quem manda é o preenchimento — o resumo conta as DUAS
+        // tabelas (peça e corporal); corporal sozinha também é tabela completa.
+        const corporais = fonte?.medidas_corporais ?? null;
         let preenchidas = 0;
         let total = 0;
+        let temPeca = false;
         for (const row of Object.values(medidas) as Record<string, Record<string, number>>[]) {
           for (const k of Object.keys(row)) {
             total += 1;
             const v = row[k];
-            if (v != null && Number.isFinite(v)) preenchidas += 1;
+            if (v != null && Number.isFinite(v)) {
+              preenchidas += 1;
+              temPeca = true;
+            }
+          }
+        }
+        let temCorporal = false;
+        for (const row of Object.values((corporais ?? {}) as Record<string, Record<string, number>>)) {
+          for (const v of Object.values(row ?? {})) {
+            total += 1;
+            if (v != null && Number.isFinite(v)) {
+              preenchidas += 1;
+              temCorporal = true;
+            }
           }
         }
         if (!cancel) {
@@ -234,6 +249,8 @@ export function ProdutoResumoListaGrupo({
             tipo: fonte?.tipo_produto ?? "",
             preenchidas,
             total,
+            temPeca,
+            temCorporal,
           });
           setMedidasPayload(fonte ?? null);
         }
@@ -253,7 +270,6 @@ export function ProdutoResumoListaGrupo({
   const midiaExtra = asObj(detalhes?.midia);
   const guiado = asObj(detalhes?.guiado);
   const logisticaExtra = asObj(detalhes?.logistica);
-  const medidasExtra = asObj(detalhes?.medidas);
   const fiscalCols = ncmOrigemFromSkuRow(base);
 
   const descricaoAnuncio = asText(base.descricao) || asText(infoBasica?.descricao);
@@ -315,7 +331,7 @@ export function ProdutoResumoListaGrupo({
   const score = percent(preenchidos, checks.length);
   const medidasTabelaOnly = medidasLoading ? (
     <p className="text-xs text-[var(--muted)]">Carregando…</p>
-  ) : medidasPayload && Object.keys(medidasPayload.medidas ?? {}).length > 0 ? (
+  ) : medidasPayload && (Object.keys(medidasPayload.medidas ?? {}).length > 0 || Object.keys(medidasPayload.medidas_corporais ?? {}).length > 0) ? (
     <TabelaMedidasTabela data={medidasPayload} tableClassName="w-full min-w-[280px] border-collapse text-sm" />
   ) : (
     <p className="text-xs text-[var(--muted)]">Nenhuma tabela de medidas cadastrada para este grupo.</p>
@@ -556,17 +572,6 @@ export function ProdutoResumoListaGrupo({
             value={filled(base.cest ?? logisticaExtra?.cest) ? String(base.cest ?? logisticaExtra?.cest) : "Opcional"}
             optional
           />
-          <FieldRow
-            label="Tabela de medidas"
-            ok={medidasOk}
-            value={
-              medidasLoading
-                ? "Carregando…"
-                : medidasSnap && medidasSnap.total > 0
-                  ? `${medidasSnap.preenchidas}/${medidasSnap.total} células${medidasSnap.tipo ? ` · ${medidasSnap.tipo}` : ""}`
-                  : "Não enviada"
-            }
-          />
         </>
       ),
     },
@@ -578,34 +583,14 @@ export function ProdutoResumoListaGrupo({
         <>
           <FieldRow label="Diferencial" ok={filled(guiado?.diferencial)} value={filled(guiado?.diferencial) ? String(guiado?.diferencial) : "Pendente"} />
           <FieldRow label="Indicação de uso" ok={filled(guiado?.indicacao)} value={filled(guiado?.indicacao) ? String(guiado?.indicacao) : "Pendente"} />
-          <FieldRow
-            label="Observações para seller"
-            ok={filled(guiado?.observacoesSeller)}
-            value={filled(guiado?.observacoesSeller) ? trunc(String(guiado?.observacoesSeller), 120) : "Pendente"}
-          />
         </>
       ),
     },
     {
       key: "medidas",
-      title: "Medidas (meta)",
-      subtitle: "Configuração e valores em cm por tamanho",
-      content: (
-        <>
-          <FieldRow
-            label="Tópicos selecionados"
-            ok={asStrList(medidasExtra?.topicosSelecionados).length > 0}
-            value={asStrList(medidasExtra?.topicosSelecionados).join(", ") || "Pendente"}
-          />
-          <FieldRow
-            label="Tópicos customizados"
-            ok={filled(medidasExtra?.topicosCustom)}
-            value={asText(medidasExtra?.topicosCustom) || "Opcional"}
-            optional
-          />
-          <div className="mt-3 border-t border-[var(--card-border)] pt-3">{medidasTabelaOnly}</div>
-        </>
-      ),
+      title: "Tabela de medidas",
+      subtitle: "Valores por tamanho (peça e/ou corporal)",
+      content: <>{medidasTabelaOnly}</>,
     },
   ];
 
@@ -686,7 +671,15 @@ export function ProdutoResumoListaGrupo({
           <KpiCard
             label="Tabela de medidas"
             value={medidasLoading ? "…" : medidasSnap && medidasSnap.total > 0 ? `${medidasSnap.preenchidas}/${medidasSnap.total}` : "—"}
-            status={medidasSnap?.tipo ? `Tipo ${medidasSnap.tipo}` : "Sem tabela enviada"}
+            status={
+              medidasSnap?.temCorporal && medidasSnap?.temPeca
+                ? "Peça + corporal"
+                : medidasSnap?.temCorporal
+                  ? "Corporal (de–até)"
+                  : medidasSnap?.temPeca
+                    ? `Tipo ${medidasSnap.tipo || "peça"}`
+                    : "Sem tabela enviada"
+            }
             tone={medidasOk ? "success" : "warning"}
           />
         </div>

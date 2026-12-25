@@ -14,7 +14,7 @@ import {
   ordenarTamanhosLista,
 } from "@/lib/fornecedorVariantesUi";
 import { chaveEstoqueVariante } from "@/lib/estoqueVarianteKeys";
-import { CAMPOS_CORPORAIS, ROTULO_CAMPO_CORPORAL, parseMedidasCorporaisRecord } from "@/lib/medidasCorporais";
+import { CAMPOS_CORPORAIS, ROTULO_CAMPO_CORPORAL, parseMedidasCorporaisRecord, tamanhosFaltandoCorporal } from "@/lib/medidasCorporais";
 import { capaImagemUrlProduto } from "@/lib/fornecedorCapaProduto";
 import { resolverDetalhesProdutoJson, skuRowDestinoDetalhesGrupo } from "@/lib/detalhesProdutoJson";
 import {
@@ -430,9 +430,12 @@ type TabId = CriarVariantesTabId;
 const TABS: { id: TabId; label: string }[] = [
   { id: "info-basica", label: "Informações básicas" },
   { id: "caracteristicas", label: "Características" },
-  { id: "medidas", label: "Medidas" },
   { id: "variacoes", label: "Variações" },
   { id: "lista-variacoes", label: "Lista de variações" },
+  // Medidas DEPOIS das variações (pedido do Sr Stark 2026-12-25): com cores/tamanhos
+  // já escolhidos, a tabela chega montada com as linhas certas (P/M/G/GG ou ÚNICO)
+  // em vez do fornecedor digitar tamanho na mão (origem da sujeira "Único"/"ÚNICO").
+  { id: "medidas", label: "Medidas" },
   { id: "qualidade", label: "Qualidade" },
   { id: "midia", label: "Mídia" },
   { id: "dados-guiados", label: "Dados guiados" },
@@ -699,6 +702,12 @@ export default function CriarVariantesPage() {
    * BODY_MEASURE do ML. Chave externa = tamanho em MAIÚSCULO; interna = "busto_de",
    * "busto_ate", etc. Valor como digitado (string). */
   const [medidasCorporais, setMedidasCorporais] = useState<MedidasCorporaisForm>({});
+  /** Só NAVEGAÇÃO visual entre as duas grades (peça/corporal) — não é escolha nem
+   * persiste: quem decide o que vale é o PREENCHIMENTO (decisão do Sr Stark
+   * 2026-12-25: preencher só corporal funciona, só peça funciona, as duas também;
+   * na publicação a corporal completa tem preferência; nas telas aparece o que
+   * existe). */
+  const [medidasVista, setMedidasVista] = useState<"peca" | "corporal">("peca");
   const [topicosMedidaSelecionados, setTopicosMedidaSelecionados] = useState<Set<string>>(new Set(["Comprimento"]));
   const [topicosMedidaCustom, setTopicosMedidaCustom] = useState("");
   const [modalTopicosMedida, setModalTopicosMedida] = useState(false);
@@ -896,7 +905,30 @@ export default function CriarVariantesPage() {
     [estilosTexto]
   );
   const tipoMedida = useMemo(() => detectarTipoMedida(categoria), [categoria]);
+  /** Tópicos exigidos pela guia da peça do ML por domínio da categoria (espelho de
+   * `ATRIBUTO_MEDIDA_POR_DOMINIO` em mercadoLivreApiClient.ts, nos rótulos do form).
+   * Com a categoria ML escolhida no passo 1, os tópicos vêm daqui AUTOMATICAMENTE e o
+   * "Preset rápido" manual some — pedido do Sr Stark 2026-12-25. */
+  const TOPICOS_POR_DOMINIO_ML: Record<string, string[]> = {
+    SHIRTS: ["Busto", "Ombros", "Comprimento da manga", "Comprimento"],
+    T_SHIRTS: ["Busto", "Ombros", "Comprimento da manga", "Comprimento"],
+    DRESSES: ["Busto", "Cintura", "Quadril", "Comprimento"],
+    SHORTS: ["Cintura", "Quadril", "Comprimento"],
+    SKIRTS: ["Cintura", "Quadril", "Comprimento"],
+    PANTS: ["Cintura", "Quadril", "Comprimento"],
+  };
+  const dominioMlKey = (mercadoLivre.domainId ?? "").replace(/^MLB-/, "").toUpperCase();
+  const topicosDoDominio = TOPICOS_POR_DOMINIO_ML[dominioMlKey] ?? null;
   const topicosMedidaFinais = useMemo(() => {
+    // Categoria ML definida → os tópicos da guia vêm do domínio; o fornecedor ainda
+    // pode somar extras via "+ Adicionar tópico" (vão pras telas, não pro ML).
+    if (topicosDoDominio) {
+      const set = new Set<string>(topicosDoDominio);
+      for (const part of topicosMedidaCustom.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean)) {
+        set.add(toTitleCase(part));
+      }
+      return Array.from(set);
+    }
     const set = new Set<string>(topicosMedidaSelecionados);
     for (const part of topicosMedidaCustom.split(/[,;\n]/).map((s) => s.trim()).filter(Boolean)) {
       set.add(toTitleCase(part));
@@ -908,7 +940,7 @@ export default function CriarVariantesPage() {
       return ["Largura", "Comprimento"];
     }
     return Array.from(set);
-  }, [topicosMedidaSelecionados, topicosMedidaCustom, tipoMedida]);
+  }, [topicosMedidaSelecionados, topicosMedidaCustom, tipoMedida, topicosDoDominio]);
 
   useEffect(() => {
     if (tamanhosFinais.length === 0) return;
@@ -943,6 +975,23 @@ export default function CriarVariantesPage() {
     );
   }
 
+  /** Tamanhos definidos nas Variações mandam nas tabelas de medidas: linhas travadas
+   * (sem digitar/remover tamanho na mão) — gerencia tudo na aba Variações. Só produto
+   * SEM tamanho de variação mantém a edição manual de linhas. */
+  const tamanhosTravados = tamanhosFinais.length > 0;
+  /** Linhas da grade corporal — direto das Variações quando existem (fonte da verdade),
+   * senão dos tamanhos digitados na tabela da peça (modo manual). */
+  const tamanhosLinhasCorporais = (() => {
+    const base = tamanhosTravados ? tamanhosFinais : medidas.map((m) => m.tamanho);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const t of base) {
+      const k = t.trim().toUpperCase();
+      if (k && !seen.has(k)) { seen.add(k); out.push(k); }
+    }
+    return out;
+  })();
+
   function getCorporal(tamanho: string, chave: string): string {
     return medidasCorporais[tamanho.trim().toUpperCase()]?.[chave] ?? "";
   }
@@ -961,25 +1010,34 @@ export default function CriarVariantesPage() {
 
   async function salvarSomenteTabelaMedidas() {
     if (!modoEdicao || !grupoEdicao) return;
-    const payload = buildTabelaMedidasPayloadFromForm(
+    let payload = buildTabelaMedidasPayloadFromForm(
       medidas,
       topicosMedidaFinais,
       tamanhosFinais,
       nomeProduto.trim(),
       categoria
     );
-    if (payload) payload.medidas_corporais = parseMedidasCorporaisRecord(medidasCorporais);
+    const corporaisRec = parseMedidasCorporaisRecord(medidasCorporais);
+    if (payload) payload.medidas_corporais = corporaisRec;
+    // Só corporal preenchida também é válido (quem manda é o preenchimento) — monta o
+    // payload com a tabela da peça vazia nesse caso.
+    if (!payload && corporaisRec) {
+      payload = { tipo_produto: "generico", medidas: {}, medidas_corporais: corporaisRec };
+    }
     if (!payload) {
       setFormError(
-        "Preencha os valores em centímetros na tabela (cada tamanho precisa de ao menos uma medida numérica)."
+        "Preencha a tabela da peça OU as faixas corporais (de–até) antes de salvar — ao menos uma delas completa."
       );
       setTabAtiva("medidas");
       return;
     }
-    const faltando = tamanhosFaltantesNaTabelaMedidas(payload.medidas, tamanhosFinais);
-    if (faltando.length > 0) {
+    // Basta UMA das duas completa pra todos os tamanhos.
+    const temPeca = Object.keys(payload.medidas).length > 0;
+    const pecaOk = temPeca && tamanhosFaltantesNaTabelaMedidas(payload.medidas, tamanhosFinais).length === 0;
+    const corporalOk = corporaisRec != null && tamanhosFaltandoCorporal(corporaisRec, tamanhosFinais).length === 0;
+    if (!pecaOk && !corporalOk) {
       setFormError(
-        `Preencha medidas para todos os tamanhos antes de salvar. Faltam: ${faltando.join(", ")}.`
+        "Complete UMA das tabelas para todos os tamanhos: a da peça (valores em cm) ou a corporal (as 4 faixas de–até)."
       );
       setTabAtiva("medidas");
       return;
@@ -1530,6 +1588,8 @@ export default function CriarVariantesPage() {
     setTamanhoCustom(p.tamanhoCustom ?? "");
     setMedidas(p.medidas ?? p.produto?.medidas ?? [{ tamanho: "", largura: undefined, comprimento: undefined, ombro: undefined, manga: undefined }]);
     setMedidasCorporais({ ...(p.medidasCorporais ?? {}) });
+    // Vista inicial: abre na grade que tem dado (corporal preenchida e peça não → corporal).
+    setMedidasVista(Object.keys(p.medidasCorporais ?? {}).length > 0 ? "corporal" : "peca");
     setTopicosMedidaSelecionados(new Set(p.topicosMedidaSelecionados ?? []));
     setTopicosMedidaCustom(p.topicosMedidaCustom ?? "");
     setDataLancamento(p.dataLancamento ?? "");
@@ -2000,26 +2060,36 @@ export default function CriarVariantesPage() {
       return;
     }
     const medidasSincronizadas = syncMedidasLinhasComTamanhos(medidas, tamanhosFinais);
-    const tabelaMedidasPreview = buildTabelaMedidasPayloadFromForm(
+    let tabelaMedidasPreview = buildTabelaMedidasPayloadFromForm(
       medidasSincronizadas,
       topicosMedidaFinais,
       tamanhosFinais,
       nomeProduto.trim(),
       categoria
     );
-    if (tabelaMedidasPreview) tabelaMedidasPreview.medidas_corporais = parseMedidasCorporaisRecord(medidasCorporais);
+    const corporaisPreviewRec = parseMedidasCorporaisRecord(medidasCorporais);
+    if (tabelaMedidasPreview) {
+      tabelaMedidasPreview.medidas_corporais = corporaisPreviewRec;
+    } else if (corporaisPreviewRec) {
+      // Só corporal preenchida também é válido — quem manda é o preenchimento.
+      tabelaMedidasPreview = { tipo_produto: "generico", medidas: {}, medidas_corporais: corporaisPreviewRec };
+    }
     if (exigeMedidas && !tabelaMedidasPreview) {
       setFormError(
-        "Preencha os valores em centímetros na tabela de medidas (cada tamanho precisa de ao menos uma medida numérica)."
+        "A categoria do Mercado Livre exige guia de tamanhos: preencha a tabela da peça (cm) OU as faixas corporais (de–até) na aba Medidas."
       );
       setTabAtiva("medidas");
       return;
     }
     if (exigeMedidas && tabelaMedidasPreview && tamanhosFinais.length > 0) {
-      const faltando = tamanhosFaltantesNaTabelaMedidas(tabelaMedidasPreview.medidas, tamanhosFinais);
-      if (faltando.length > 0) {
+      // Basta UMA das duas completa pra todos os tamanhos.
+      const temPeca = Object.keys(tabelaMedidasPreview.medidas).length > 0;
+      const pecaOk = temPeca && tamanhosFaltantesNaTabelaMedidas(tabelaMedidasPreview.medidas, tamanhosFinais).length === 0;
+      const corporalOk =
+        corporaisPreviewRec != null && tamanhosFaltandoCorporal(corporaisPreviewRec, tamanhosFinais).length === 0;
+      if (!pecaOk && !corporalOk) {
         setFormError(
-          `Preencha medidas para todos os tamanhos na aba Medidas. Faltam: ${faltando.join(", ")}.`
+          "Complete UMA das tabelas da aba Medidas para todos os tamanhos: a da peça (valores em cm) ou a corporal (as 4 faixas de–até)."
         );
         setTabAtiva("medidas");
         return;
@@ -2116,8 +2186,8 @@ export default function CriarVariantesPage() {
           topicosSelecionados: [...topicosMedidaSelecionados],
           topicosCustom: topicosMedidaCustom.trim() || null,
           linhas: medidasSincronizadas.filter((m) => m.tamanho.trim()),
-          // Bloco corporal (de–até por tamanho) — a publicação no ML lê daqui pra criar
-          // a guia BODY_MEASURE (publicar-anuncio/route.ts).
+          // Bloco corporal (de–até por tamanho) + escolha da guia — a publicação no ML
+          // lê daqui pra decidir/criar a guia (publicar-anuncio/route.ts).
           corporais: parseMedidasCorporaisRecord(medidasCorporais),
         },
         mercadoLivre: mercadoLivre.categoryId
@@ -2389,16 +2459,19 @@ export default function CriarVariantesPage() {
           publicadosDireto++;
         }
         if (enviadosParaAnalise === 0) {
-          const diretoMsgs: string[] = [];
-          if (estoqueAtualizado > 0) diretoMsgs.push("Estoque atualizado direto (não passa por aprovação).");
-          if (publicadosDireto > 0) diretoMsgs.push("Características, mídia e/ou tabela de medidas salvas direto (não passam por aprovação).");
-          setSubmitResumo({
-            tipo: "aviso",
-            texto:
-              diretoMsgs.length > 0
-                ? `${diretoMsgs.join(" ")} Nenhuma alteração de catálogo (nome, categoria, preço etc.) foi detectada para enviar ao DropCore.`
-                : "Nenhuma alteração foi detectada nos campos do produto — confira se os valores digitados são realmente diferentes dos já salvos antes de tentar de novo.",
-          });
+          const salvouAlgo = estoqueAtualizado > 0 || publicadosDireto > 0;
+          // Sucesso é VERDE e curto — a versão anterior pintava de âmbar um salvamento
+          // 100% bem-sucedido e parecia erro (feedback do Sr Stark 2026-12-25). Âmbar
+          // fica só pro caso "nada mudou", que é um alerta de verdade.
+          setSubmitResumo(
+            salvouAlgo
+              ? { tipo: "sucesso", texto: "Alterações salvas — já estão valendo. Nada precisou de aprovação." }
+              : {
+                  tipo: "aviso",
+                  texto:
+                    "Nenhuma alteração foi detectada nos campos do produto — confira se os valores digitados são realmente diferentes dos já salvos antes de tentar de novo.",
+                }
+          );
           setFormLoading(false);
           return;
         }
@@ -2464,7 +2537,14 @@ export default function CriarVariantesPage() {
               </div>
             )}
             {submitResumo && (
-              <div className={cn(AMBER_PREMIUM_SURFACE_TRANSPARENT, AMBER_PREMIUM_TEXT_PRIMARY, "rounded-lg p-3 text-sm")}>
+              <div
+                className={
+                  submitResumo.tipo === "sucesso"
+                    ? "rounded-lg border border-emerald-300 bg-emerald-100 p-3 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"
+                    : cn(AMBER_PREMIUM_SURFACE_TRANSPARENT, AMBER_PREMIUM_TEXT_PRIMARY, "rounded-lg p-3 text-sm")
+                }
+                role="status"
+              >
                 {submitResumo.texto}
               </div>
             )}
@@ -2558,26 +2638,66 @@ export default function CriarVariantesPage() {
                         type="button"
                         onClick={() => void salvarSomenteTabelaMedidas()}
                         disabled={tabelaMedidasSaving || carregandoEdicao}
-                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                        className="rounded-md bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
                       >
                         {tabelaMedidasSaving ? "Salvando tabela…" : "Salvar só tabela de medidas"}
                       </button>
                     ) : null}
-                    <button
-                      type="button"
-                      onClick={() => setMedidas((prev) => [...prev, { tamanho: "", largura: undefined, comprimento: undefined, ombro: undefined, manga: undefined }])}
-                      className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-neutral-700 transition hover:bg-neutral-100 dark:border-neutral-600 dark:bg-neutral-900 dark:text-neutral-200"
-                    >
-                      Adicionar tamanho
-                    </button>
+                    {medidasVista === "peca" && tamanhosFinais.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setMedidas((prev) => [...prev, { tamanho: "", largura: undefined, comprimento: undefined, ombro: undefined, manga: undefined }])}
+                        className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+                      >
+                        Adicionar tamanho
+                      </button>
+                    )}
                   </div>
                 </div>
                 {modoEdicao ? (
-                  <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
-                    Use <strong className="font-semibold">Salvar só tabela de medidas</strong> para gravar sem enviar o formulário inteiro. Os valores em cm precisam estar preenchidos.
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    «Salvar só tabela de medidas» grava a tabela sem enviar o formulário inteiro.
                   </p>
                 ) : null}
+
+                {/* Guia do anúncio — uma por vez, igual ao ML. Trocar não apaga o que
+                    foi digitado na outra tabela. Chips no padrão da tela de pedidos. */}
+                <div className="flex flex-wrap gap-1.5" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={medidasVista === "peca"}
+                    onClick={() => setMedidasVista("peca")}
+                    className={cn(
+                      "rounded-full px-3.5 py-1.5 text-[11px] font-medium transition",
+                      medidasVista === "peca"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "border border-[var(--card-border)] bg-[var(--card)] text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]",
+                    )}
+                  >
+                    Medidas da peça
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={medidasVista === "corporal"}
+                    onClick={() => setMedidasVista("corporal")}
+                    className={cn(
+                      "rounded-full px-3.5 py-1.5 text-[11px] font-medium transition",
+                      medidasVista === "corporal"
+                        ? "bg-emerald-600 text-white shadow-sm"
+                        : "border border-[var(--card-border)] bg-[var(--card)] text-[var(--muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--foreground)]",
+                    )}
+                  >
+                    Medidas corporais
+                  </button>
+                </div>
+
+                {medidasVista === "peca" && (<>
                 <div className="space-y-2">
+                  {/* Com categoria ML definida os tópicos vêm do domínio automaticamente —
+                      preset manual só aparece como fallback de produto sem categoria. */}
+                  {!topicosDoDominio && (
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-neutral-600 dark:text-neutral-400">Preset rápido</label>
                     <div className="flex flex-wrap gap-1.5">
@@ -2625,9 +2745,12 @@ export default function CriarVariantesPage() {
                       </button>
                     </div>
                   </div>
+                  )}
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-[11px] font-medium text-neutral-600 dark:text-neutral-400">Tópicos selecionados</label>
+                      <label className="text-[11px] font-medium text-neutral-600 dark:text-neutral-400">
+                        {topicosDoDominio ? "Medidas da categoria (Mercado Livre)" : "Tópicos selecionados"}
+                      </label>
                       <button
                         type="button"
                         onClick={() => setModalTopicosMedida(true)}
@@ -2660,7 +2783,7 @@ export default function CriarVariantesPage() {
                         minWidth: `${220 + Math.max(topicosMedidaFinais.length, 1) * 130}px`,
                       }}
                     >
-                      <input value={m.tamanho} onChange={(e) => setMedidas((prev) => prev.map((it, i) => (i === idx ? { ...it, tamanho: e.target.value.toUpperCase() } : it)))} placeholder="Tamanho" className={inputDelicado} />
+                      <input value={m.tamanho} readOnly={tamanhosTravados} onChange={(e) => setMedidas((prev) => prev.map((it, i) => (i === idx ? { ...it, tamanho: e.target.value.toUpperCase() } : it)))} placeholder="Tamanho" className={inputDelicado} />
                       {topicosMedidaFinais.map((topico) => (
                         <input
                           key={`${topico}-${idx}`}
@@ -2670,9 +2793,11 @@ export default function CriarVariantesPage() {
                           className={inputDelicado}
                         />
                       ))}
+                      {!tamanhosTravados && (
                       <button type="button" onClick={() => setMedidas((prev) => prev.filter((_, i) => i !== idx))} className="rounded-lg border border-red-200 bg-red-100 px-2 text-xs text-red-600 dark:border-red-900/50 dark:bg-red-950/20">
                         Remover
                       </button>
+                      )}
                     </div>
                   ))}
                   </div>
@@ -2688,7 +2813,7 @@ export default function CriarVariantesPage() {
                           minWidth: `${220 + Math.max(topicosMedidaFinais.length, 1) * 130}px`,
                         }}
                       >
-                        <input value={m.tamanho} onChange={(e) => setMedidas((prev) => prev.map((it, i) => (i === idx ? { ...it, tamanho: e.target.value.toUpperCase() } : it)))} placeholder="Tamanho" className={inputDelicado} />
+                        <input value={m.tamanho} readOnly={tamanhosTravados} onChange={(e) => setMedidas((prev) => prev.map((it, i) => (i === idx ? { ...it, tamanho: e.target.value.toUpperCase() } : it)))} placeholder="Tamanho" className={inputDelicado} />
                         {topicosMedidaFinais.map((topico) => (
                           <input
                             key={`mobile-${topico}-${idx}`}
@@ -2698,34 +2823,34 @@ export default function CriarVariantesPage() {
                             className={inputDelicado}
                           />
                         ))}
-                        <button type="button" onClick={() => setMedidas((prev) => prev.filter((_, i) => i !== idx))} className="rounded-lg border border-red-200 bg-red-100 px-2 text-xs text-red-600 dark:border-red-900/50 dark:bg-red-950/20">
+                        {!tamanhosTravados && (
+                        <button type="button" onClick={() => setMedidas((prev) => prev.filter((_, i) => i !== idx))} className="rounded-lg border border-red-200 bg-red-100 px-2 text-xs text-red-600 dark:border-red-950/20 dark:bg-red-950/20">
                           Remover
                         </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 </div>
 
+                </>)}
+
                 {/* Medidas CORPORAIS (de quem veste) — espelho do guia de tamanhos do
-                    Mercado Livre (BODY_MEASURE): faixas de–até por tamanho. Quando
-                    completas, a publicação cria a guia corporal no ML (a do "descubra
-                    seu tamanho"); em branco, continua valendo só a tabela da peça. */}
-                <div className="mt-5 border-t border-neutral-200 pt-4 dark:border-neutral-700">
-                  <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-                    Medidas corporais (de quem veste) · padrão Mercado Livre
+                    Mercado Livre (BODY_MEASURE): faixas de–até por tamanho. É a guia do
+                    "descubra seu tamanho"; visível só quando essa é a escolha do
+                    fornecedor (uma guia por vez, igual ao ML). */}
+                {medidasVista === "corporal" && (
+                <div>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    Faixa de–até em cm do corpo de quem veste cada tamanho.
                   </p>
-                  <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
-                    Faixa <strong>de–até</strong> em cm do corpo de quem veste cada tamanho (contorno de busto,
-                    cintura e quadril + altura da pessoa) — igual ao guia “descubra seu tamanho” do Mercado Livre.
-                    Opcional: preencha as 4 faixas completas pra guia corporal valer no anúncio.
-                  </p>
-                  <div className="dropcore-scroll-x mt-3 overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-700">
+                  <div className="dropcore-scroll-x mt-2 overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-700">
                     <table className="w-full min-w-[46rem] border-collapse text-xs md:text-sm">
                       <thead>
                         <tr className="border-b border-neutral-200 bg-neutral-100 text-left font-medium text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
                           <th className="px-2 py-2 pl-3">Tamanho</th>
                           {CAMPOS_CORPORAIS.map((campo) => (
-                            <th key={`corp-h-${campo}`} colSpan={2} className="px-2 py-2 text-center">
+                            <th key={`corp-h-${campo}`} colSpan={2} className="border-l border-neutral-200 px-2 py-2 text-center dark:border-neutral-700">
                               {ROTULO_CAMPO_CORPORAL[campo]}
                             </th>
                           ))}
@@ -2733,20 +2858,22 @@ export default function CriarVariantesPage() {
                         <tr className="border-b border-neutral-200 bg-neutral-100 text-left text-[11px] text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
                           <th className="px-2 py-1 pl-3" />
                           {CAMPOS_CORPORAIS.flatMap((campo) => [
-                            <th key={`corp-de-${campo}`} className="px-2 py-1 text-center font-normal">De (cm)</th>,
+                            <th key={`corp-de-${campo}`} className="border-l border-neutral-200 px-2 py-1 text-center font-normal dark:border-neutral-700">De (cm)</th>,
                             <th key={`corp-ate-${campo}`} className="px-2 py-1 text-center font-normal">Até (cm)</th>,
                           ])}
                         </tr>
                       </thead>
                       <tbody>
-                        {medidas.filter((m) => m.tamanho.trim()).map((m) => {
-                          const tam = m.tamanho.trim().toUpperCase();
+                        {tamanhosLinhasCorporais.map((tam) => {
                           return (
                             <tr key={`corp-${tam}`} className="border-b border-neutral-100 bg-white dark:border-neutral-800 dark:bg-neutral-900/30">
                               <td className="px-2 py-1.5 pl-3 font-semibold text-neutral-800 dark:text-neutral-100">{tam}</td>
                               {CAMPOS_CORPORAIS.flatMap((campo) =>
                                 (["de", "ate"] as const).map((sufixo) => (
-                                  <td key={`corp-${tam}-${campo}-${sufixo}`} className="px-1 py-1.5">
+                                  <td
+                                    key={`corp-${tam}-${campo}-${sufixo}`}
+                                    className={sufixo === "de" ? "border-l border-neutral-100 px-1 py-1.5 dark:border-neutral-800" : "px-1 py-1.5"}
+                                  >
                                     <input
                                       type="text"
                                       inputMode="decimal"
@@ -2761,10 +2888,10 @@ export default function CriarVariantesPage() {
                             </tr>
                           );
                         })}
-                        {medidas.filter((m) => m.tamanho.trim()).length === 0 && (
+                        {tamanhosLinhasCorporais.length === 0 && (
                           <tr>
                             <td colSpan={1 + CAMPOS_CORPORAIS.length * 2} className="px-3 py-3 text-xs text-neutral-500">
-                              Preencha os tamanhos na tabela acima — as linhas aparecem aqui automaticamente.
+                              Escolha os tamanhos na aba «Variações» — as linhas aparecem aqui automaticamente.
                             </td>
                           </tr>
                         )}
@@ -2772,6 +2899,7 @@ export default function CriarVariantesPage() {
                     </table>
                   </div>
                 </div>
+                )}
               </div>
             )}
 

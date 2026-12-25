@@ -110,6 +110,8 @@ export type RascunhoCriarVariantesV1 = {
   medidas?: Medida[];
   /** Bloco corporal (de–até por tamanho) — opcional, rascunhos antigos não têm. */
   medidasCorporais?: MedidasCorporaisForm;
+  /** Guia escolhida pro anúncio ("peca" | "corporal") — igual ao ML, uma por vez. */
+  tipoGuiaMedidas?: "peca" | "corporal";
   topicosMedidaSelecionados?: string[];
   topicosMedidaCustom?: string;
   dataLancamento: string;

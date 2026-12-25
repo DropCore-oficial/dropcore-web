@@ -134,10 +134,12 @@ export async function POST(req: Request) {
     if (Object.keys(row).length > 0) medidaPorTamanho.set(tam, row);
   }
   // Bloco CORPORAL (faixas de–até de quem veste, formato do guia BODY_MEASURE do ML) —
-  // gravado em `detalhes.medidas.corporais` pelo cadastro. Quando completo, a guia
-  // corporal tem preferência sobre a da peça (é a que o ML usa no "descubra seu
-  // tamanho"); incompleto/ausente → fluxo da peça como sempre, zero regressão.
-  const corporais = parseMedidasCorporaisRecord((detalhes?.medidas as { corporais?: unknown } | undefined)?.corporais);
+  // gravado em `detalhes.medidas.corporais` pelo cadastro. Quem manda é o PREENCHIMENTO
+  // (decisão do Sr Stark 2026-12-25): corporal completa pros tamanhos → sobe a guia
+  // corporal (a do "descubra seu tamanho", a que o ML mais valoriza); senão guia da
+  // peça como sempre. Preencher só uma das duas é suficiente.
+  const medidasJson = detalhes?.medidas as { corporais?: unknown } | undefined;
+  const corporais = parseMedidasCorporaisRecord(medidasJson?.corporais);
   const corporalPorTamanho = new Map<string, Record<string, number>>();
   for (const [tam, row] of Object.entries(corporais ?? {})) {
     if (corporalLinhaCompletaParaMl(row)) corporalPorTamanho.set(tam, row);

@@ -147,11 +147,12 @@ export function parseTabelaMedidasRecord(raw: unknown): TabelaMedidasPayload | n
     }
     if (Object.keys(row).length > 0) medidas[tamanho.trim().toUpperCase()] = row;
   }
-  if (Object.keys(medidas).length === 0) return null;
+  const corporais = "medidas_corporais" in tm ? parseMedidasCorporaisRecord(tm.medidas_corporais) : undefined;
+  // Guia corporal escolhida pode vir SEM medidas da peça — a tabela da peça fica {} e o
+  // corporal carrega a guia (igual ao ML: é um tipo OU outro).
+  if (Object.keys(medidas).length === 0 && !corporais) return null;
   const out: TabelaMedidasPayload = { tipo_produto: tipo, medidas };
-  if ("medidas_corporais" in tm) {
-    out.medidas_corporais = parseMedidasCorporaisRecord(tm.medidas_corporais);
-  }
+  if (corporais !== undefined) out.medidas_corporais = corporais;
   return out;
 }
 

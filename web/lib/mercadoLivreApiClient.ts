@@ -946,6 +946,14 @@ const ATRIBUTO_MEDIDA_POR_DOMINIO: Record<string, Partial<Record<CampoMedida, st
     quadril: "GARMENT_HIP_WIDTH_FROM",
     comprimento: "GARMENT_LENGTH_FROM",
   },
+  // Mesmos atributos de SHORTS/SKIRTS (família "peça de baixo") — adicionado 2026-12-25
+  // junto da ligação categoria→tópicos no wizard; ainda SEM caso real de calça publicado,
+  // validar no 1º (se o ML exigir atributo extra, o erro aparece no diagnóstico da guia).
+  PANTS: {
+    cintura: "GARMENT_WAIST_WIDTH_FROM",
+    quadril: "GARMENT_HIP_WIDTH_FROM",
+    comprimento: "GARMENT_LENGTH_FROM",
+  },
 };
 
 export type MercadoLivreCriarGuiaMedidasInput = {

@@ -117,3 +117,16 @@ export function corporalLinhaCompletaParaMl(row: Record<string, number> | undefi
   if (!row) return false;
   return CAMPOS_CORPORAIS.every((campo) => faixaCompleta(row, campo));
 }
+
+/** Tamanhos (da lista esperada) sem linha corporal completa — espelho de
+ * `tamanhosFaltantesNaTabelaMedidas` da tabela da peça, pra validação quando a guia
+ * escolhida é a corporal. */
+export function tamanhosFaltandoCorporal(
+  rec: MedidasCorporaisRecord | null | undefined,
+  tamanhosEsperados: string[]
+): string[] {
+  return tamanhosEsperados
+    .map((t) => t.trim().toUpperCase())
+    .filter(Boolean)
+    .filter((t) => !corporalLinhaCompletaParaMl(rec?.[t]));
+}

@@ -4805,16 +4805,27 @@ veste — era o que faltava). Estrutura confirmada lendo guia corporal REAL em p
 - **lib/medidasCorporais.ts**: tipos, parse/validação, mapeamento
   campo↔atributo ML (`ATRIBUTO_ML_CORPORAL`), `corporalLinhaCompletaParaMl` (as 4
   faixas completas com de ≤ até). Testes em medidasCorporais.test.ts.
-- **Wizard (criar-variantes)**: aba Medidas ganhou o bloco "Medidas corporais (de quem
-  veste) · padrão Mercado Livre" — grade por tamanho × 4 campos × de/até; linhas
-  derivam automaticamente dos tamanhos da tabela da peça; entra no rascunho
-  (`medidasCorporais` em RascunhoCriarVariantesV1) e na edição (carrega da tabela).
+- **Wizard (criar-variantes)**: aba Medidas (movida pra DEPOIS de Variações/Lista —
+  passo 5) tem 2 grades, peça e corporal, com chips compactos de NAVEGAÇÃO (não é
+  escolha persistida — modelo final 2026-12-25: **quem manda é o preenchimento**;
+  preencher só peça, só corporal ou ambas funciona; validação exige UMA completa
+  quando a categoria ML pede guia). Linhas de tamanho travadas nas Variações (sem
+  Adicionar/Remover manual quando há tamanhos — matou o bug de apagar linha da peça
+  sumir a corporal junto); tópicos da peça vêm AUTOMÁTICOS do domínio da categoria ML
+  (`TOPICOS_POR_DOMINIO_ML`, espelho do mapa da publicação; preset manual só sem
+  categoria). Corporal entra no rascunho (`medidasCorporais`) e na edição.
 - **Fluxo de escrita**: `TabelaMedidasPayload.medidas_corporais` transita por
   multivariante/PATCH produto/PUT tabela-medidas/aprovar → `upsertProdutoTabelaMedidas`
   (só toca a coluna quando o payload traz o campo — payload antigo não apaga).
 - **Publicação ML**: `mlCriarGuiaMedidasCorporal` (BODY_MEASURE) em
-  mercadoLivreApiClient.ts; publicar-anuncio prefere a guia CORPORAL quando as faixas
-  estão completas pra todos os tamanhos com medida (é a guia do "descubra seu
-  tamanho"), senão cai pra guia da peça como sempre — zero regressão.
-  `mlGuiaMedidasCompleta` agora reconhece chart BODY (senão guia corporal cacheada
-  seria "incompleta" pro conjunto da peça e recriada a cada publicação).
+  mercadoLivreApiClient.ts; publicar-anuncio sobe a guia CORPORAL quando as faixas
+  estão completas pra todos os tamanhos (é a do "descubra seu tamanho"; se ambas
+  preenchidas, corporal vence — decisão 2026-12-25), senão guia da peça como sempre.
+  `mlGuiaMedidasCompleta` reconhece chart BODY (senão guia corporal cacheada seria
+  "incompleta" pro conjunto da peça e recriada a cada publicação). Mapa da peça
+  ganhou PANTS (igual SHORTS/SKIRTS; validar no 1º caso real de calça).
+- **Telas (seller/fornecedor)**: `TabelaMedidasTabela` mostra o que EXISTE — só peça,
+  só corporal (faixas de–até) ou as duas com títulos; rotas GET
+  (`fornecedor/produtos/tabela-medidas`, `seller/catalogo/tabela-medidas`) devolvem
+  `medidas_corporais`, e a do seller devolve o produto mesmo quando só a corporal
+  está preenchida (antes, peça vazia = tabela nenhuma).
