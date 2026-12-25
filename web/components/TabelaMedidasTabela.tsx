@@ -40,6 +40,11 @@ export function TabelaMedidasTabela({ data, className, tableClassName }: Props) 
   const tamanhosCorporais = corporais ? ordenarTamanhosLista(Object.keys(corporais)) : [];
   const temCorporal = tamanhosCorporais.length > 0;
 
+  // Equivalência de tamanho pro filtro do ML ("ÚNICO → P-XG") — coluna logo após
+  // Tamanho, igual à guia do ML, quando algum tamanho tem equivalência cadastrada.
+  const equivalencias = data.equivalencias ?? null;
+  const temEquivalencia = Object.values(equivalencias ?? {}).some((v) => String(v ?? "").trim().length > 0);
+
   const wrapClass = className ?? "dropcore-scroll-x rounded-lg border border-card-border";
   const tblClass = tableClassName ?? "w-full min-w-[280px] border-collapse text-xs";
 
@@ -53,6 +58,7 @@ export function TabelaMedidasTabela({ data, className, tableClassName }: Props) 
               <thead>
                 <tr className="border-b border-card-border bg-background">
                   <th className="px-3 py-2 text-left font-medium text-muted">Tamanho</th>
+                  {temEquivalencia && <th className="px-3 py-2 text-left font-medium text-muted">Equivalência</th>}
                   {colKeys.map((col) => {
                     const label = colunas.find((c) => c.key === col)?.label ?? `${col.replace(/_/g, " ")} (cm)`;
                     return (
@@ -69,6 +75,7 @@ export function TabelaMedidasTabela({ data, className, tableClassName }: Props) 
                   return (
                     <tr key={tam} className="border-b border-card-border">
                       <td className="px-3 py-2 font-medium text-foreground">{tam}</td>
+                      {temEquivalencia && <td className="px-3 py-2 text-muted">{equivalencias?.[tam] ?? "—"}</td>}
                       {colKeys.map((col) => (
                         <td key={col} className="px-3 py-2 text-muted">
                           {Number.isFinite(row[col]) ? row[col] : "—"}
@@ -90,6 +97,7 @@ export function TabelaMedidasTabela({ data, className, tableClassName }: Props) 
               <thead>
                 <tr className="border-b border-card-border bg-background">
                   <th className="px-3 py-2 text-left font-medium text-muted">Tamanho</th>
+                  {temEquivalencia && <th className="px-3 py-2 text-left font-medium text-muted">Equivalência</th>}
                   {CAMPOS_CORPORAIS.map((campo) => (
                     <th key={campo} className="px-3 py-2 text-left font-medium text-muted">
                       {ROTULO_CAMPO_CORPORAL[campo]} (cm)
@@ -103,6 +111,7 @@ export function TabelaMedidasTabela({ data, className, tableClassName }: Props) 
                   return (
                     <tr key={`corp-${tam}`} className="border-b border-card-border">
                       <td className="px-3 py-2 font-medium text-foreground">{tam}</td>
+                      {temEquivalencia && <td className="px-3 py-2 text-muted">{equivalencias?.[tam] ?? "—"}</td>}
                       {CAMPOS_CORPORAIS.map((campo) => (
                         <td key={campo} className="px-3 py-2 text-muted">
                           {faixaCorporal(row, campo)}

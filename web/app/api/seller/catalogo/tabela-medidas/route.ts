@@ -11,6 +11,7 @@ import {
 } from "@/lib/fornecedorTabelaMedidas";
 import { getProdutoTabelaMedidas, orgPossuiGrupoSku } from "@/lib/produtoTabelaMedidasDb";
 import { parseMedidasCorporaisRecord } from "@/lib/medidasCorporais";
+import { parseEquivalenciasRecord } from "@/lib/equivalenciaTamanhoMl";
 import { resolverDetalhesProdutoJson } from "@/lib/detalhesProdutoJson";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -103,6 +104,9 @@ export async function GET(req: Request) {
     const corporais =
       parseMedidasCorporaisRecord(row?.medidas_corporais) ??
       parseMedidasCorporaisRecord((detalhes?.medidas as { corporais?: unknown } | undefined)?.corporais);
+    const equivalencias =
+      parseEquivalenciasRecord(row?.equivalencias) ??
+      parseEquivalenciasRecord((detalhes?.medidas as { equivalencias?: unknown } | undefined)?.equivalencias);
 
     const temPeca = medidasPad != null && Object.keys(medidasPad).length > 0 &&
       Object.values(medidasPad).some((r) => Object.keys(r ?? {}).length > 0);
@@ -110,9 +114,9 @@ export async function GET(req: Request) {
     return NextResponse.json({
       aprovada:
         merged && medidasPad && temPeca
-          ? { tipo_produto: merged.tipo_produto, medidas: medidasPad, medidas_corporais: corporais }
+          ? { tipo_produto: merged.tipo_produto, medidas: medidasPad, medidas_corporais: corporais, equivalencias }
           : corporais
-            ? { tipo_produto: merged?.tipo_produto ?? "generico", medidas: {}, medidas_corporais: corporais }
+            ? { tipo_produto: merged?.tipo_produto ?? "generico", medidas: {}, medidas_corporais: corporais, equivalencias }
             : null,
     });
   } catch (e: unknown) {
