@@ -968,7 +968,11 @@ export default function FornecedorProdutosPage() {
             }))}
             onImported={load}
           />
-          <div className="min-w-0 divide-y divide-[var(--card-border)]/60 overflow-hidden rounded-b-2xl">
+          {/* overflow-visible (não hidden): o menu de ações «...» de cada produto é
+              absolute e o overflow-hidden do container recortava as opções que passavam
+              da borda do card — no ÚLTIMO item da lista "Excluir"/"Trocar foto" ficavam
+              invisíveis (bug achado 2026-12-25). rounded-b-2xl sozinho mantém o canto. */}
+          <div className="min-w-0 divide-y divide-[var(--card-border)]/60 overflow-visible rounded-b-2xl">
             {gruposFiltrados.length === 0 ? (
               <div className="px-4 py-12 text-center">
                 {error ? (
