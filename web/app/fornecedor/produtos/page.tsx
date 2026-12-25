@@ -1059,6 +1059,13 @@ export default function FornecedorProdutosPage() {
                 const baseVariantes = g.filhos.length > 0 ? g.filhos : linhas;
                 const gruposCor = agruparVariantesPorCor(baseVariantes);
                 const todosInativos = grupoTodosInativos(g);
+                // Peças por unidade do grupo: kit soma as quantidades da receita (kit de 2
+                // vestidos = 2); produto normal = 1. Usado pra mostrar a Taxa CD cheia do
+                // kit (taxa × peças), já que a cobrança é por peça.
+                const receitaKit = linhas.find((l) => (l.kit_componentes?.length ?? 0) > 0)?.kit_componentes ?? null;
+                const pecasPorUnidade = receitaKit
+                  ? receitaKit.reduce((acc, c) => acc + Math.max(1, Math.round(Number(c.quantidade) || 1)), 0)
+                  : 1;
                 return (
                   <div key={g.paiKey} className="bg-[var(--card)]">
                     {/* Cabeçalho do produto — mobile: coluna; sm+: linha */}
@@ -1271,10 +1278,14 @@ export default function FornecedorProdutosPage() {
                                         Taxa CD:{" "}
                                         <span className="font-semibold tabular-nums text-[var(--foreground)]">
                                           {cdFulfillmentTaxa > 0
-                                            ? BRL_CUSTO_FORNECEDOR.format(cdFulfillmentTaxa)
+                                            ? BRL_CUSTO_FORNECEDOR.format(cdFulfillmentTaxa * pecasPorUnidade)
                                             : `${BRL_CUSTO_FORNECEDOR.format(0)} (isento)`}
                                         </span>
-                                        <span className="text-[var(--muted)]"> / peça</span>
+                                        <span className="text-[var(--muted)]">
+                                          {cdFulfillmentTaxa > 0 && pecasPorUnidade > 1
+                                            ? ` (${BRL_CUSTO_FORNECEDOR.format(cdFulfillmentTaxa)} × ${pecasPorUnidade} peças)`
+                                            : " / peça"}
+                                        </span>
                                       </span>
                                       <HelpBubble
                                         open={helpCdTaxaKey === g.paiKey}
