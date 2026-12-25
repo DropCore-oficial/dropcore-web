@@ -77,6 +77,10 @@ export function sellerGrupoToProdutoResumoListaGrupoProps(
     representante: repDetalhes ? { ...representante, detalhes_produto_json: repDetalhes } : representante,
     linkAlbum,
     editHref: "/seller/produtos",
-    fornecedorId: fornecedorLigadoId,
+    // Fornecedor DO GRUPO, não o "ligado" global do seller — com múltiplos armazéns
+    // vinculados (caso real Noblesse: Djulios + Consenso + Diego), mandar o primeiro
+    // vínculo fazia a rota de tabela de medidas negar silenciosamente todo produto dos
+    // demais fornecedores ("Nenhuma tabela cadastrada", achado 2026-12-25).
+    fornecedorId: repSource.fornecedor_id ?? fornecedorLigadoId,
   };
 }
