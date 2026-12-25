@@ -15,6 +15,7 @@ import {
 } from "@/lib/fornecedorVariantesUi";
 import { chaveEstoqueVariante } from "@/lib/estoqueVarianteKeys";
 import { CAMPOS_CORPORAIS, ROTULO_CAMPO_CORPORAL, parseMedidasCorporaisRecord, tamanhosFaltandoCorporal } from "@/lib/medidasCorporais";
+import { parseEquivalenciasRecord, tamanhoPrecisaEquivalencia } from "@/lib/equivalenciaTamanhoMl";
 import { capaImagemUrlProduto } from "@/lib/fornecedorCapaProduto";
 import { resolverDetalhesProdutoJson, skuRowDestinoDetalhesGrupo } from "@/lib/detalhesProdutoJson";
 import {
@@ -702,6 +703,9 @@ export default function CriarVariantesPage() {
    * BODY_MEASURE do ML. Chave externa = tamanho em MAIÚSCULO; interna = "busto_de",
    * "busto_ate", etc. Valor como digitado (string). */
   const [medidasCorporais, setMedidasCorporais] = useState<MedidasCorporaisForm>({});
+  /** Equivalência de tamanho pro filtro do ML (coluna "Equivalências" da guia) — só
+   * pedida pra tamanho fora do padrão de letras (ÚNICO, numérico). Ex.: "P-GG". */
+  const [equivalenciasTamanho, setEquivalenciasTamanho] = useState<Record<string, string>>({});
   /** Só NAVEGAÇÃO visual entre as duas grades (peça/corporal) — não é escolha nem
    * persiste: quem decide o que vale é o PREENCHIMENTO (decisão do Sr Stark
    * 2026-12-25: preencher só corporal funciona, só peça funciona, as duas também;
@@ -1018,11 +1022,15 @@ export default function CriarVariantesPage() {
       categoria
     );
     const corporaisRec = parseMedidasCorporaisRecord(medidasCorporais);
-    if (payload) payload.medidas_corporais = corporaisRec;
+    const equivalenciasRec = parseEquivalenciasRecord(equivalenciasTamanho);
+    if (payload) {
+      payload.medidas_corporais = corporaisRec;
+      payload.equivalencias = equivalenciasRec;
+    }
     // Só corporal preenchida também é válido (quem manda é o preenchimento) — monta o
     // payload com a tabela da peça vazia nesse caso.
     if (!payload && corporaisRec) {
-      payload = { tipo_produto: "generico", medidas: {}, medidas_corporais: corporaisRec };
+      payload = { tipo_produto: "generico", medidas: {}, medidas_corporais: corporaisRec, equivalencias: equivalenciasRec };
     }
     if (!payload) {
       setFormError(
@@ -1511,6 +1519,7 @@ export default function CriarVariantesPage() {
       tamanhoCustom,
       medidas,
       medidasCorporais: { ...medidasCorporais },
+      equivalenciasTamanho: { ...equivalenciasTamanho },
       topicosMedidaSelecionados: [...topicosMedidaSelecionados],
       topicosMedidaCustom,
       dataLancamento,
@@ -1588,6 +1597,7 @@ export default function CriarVariantesPage() {
     setTamanhoCustom(p.tamanhoCustom ?? "");
     setMedidas(p.medidas ?? p.produto?.medidas ?? [{ tamanho: "", largura: undefined, comprimento: undefined, ombro: undefined, manga: undefined }]);
     setMedidasCorporais({ ...(p.medidasCorporais ?? {}) });
+    setEquivalenciasTamanho({ ...(p.equivalenciasTamanho ?? {}) });
     // Vista inicial: abre na grade que tem dado (corporal preenchida e peça não → corporal).
     setMedidasVista(Object.keys(p.medidasCorporais ?? {}).length > 0 ? "corporal" : "peca");
     setTopicosMedidaSelecionados(new Set(p.topicosMedidaSelecionados ?? []));
@@ -1906,6 +1916,9 @@ export default function CriarVariantesPage() {
           const linhas = medidasLinhasFromTabelaPayload(fonte, payload.topicosMedidaSelecionados ?? []);
           if (linhas.length > 0) payload = { ...payload, medidas: linhas };
         }
+        if (fonte?.equivalencias && Object.keys(fonte.equivalencias).length > 0) {
+          payload = { ...payload, equivalenciasTamanho: { ...fonte.equivalencias } };
+        }
         if (fonte?.medidas_corporais && Object.keys(fonte.medidas_corporais).length > 0) {
           const corpForm: MedidasCorporaisForm = {};
           for (const [tam, row] of Object.entries(fonte.medidas_corporais)) {
@@ -2068,11 +2081,13 @@ export default function CriarVariantesPage() {
       categoria
     );
     const corporaisPreviewRec = parseMedidasCorporaisRecord(medidasCorporais);
+    const equivalenciasPreviewRec = parseEquivalenciasRecord(equivalenciasTamanho);
     if (tabelaMedidasPreview) {
       tabelaMedidasPreview.medidas_corporais = corporaisPreviewRec;
+      tabelaMedidasPreview.equivalencias = equivalenciasPreviewRec;
     } else if (corporaisPreviewRec) {
       // Só corporal preenchida também é válido — quem manda é o preenchimento.
-      tabelaMedidasPreview = { tipo_produto: "generico", medidas: {}, medidas_corporais: corporaisPreviewRec };
+      tabelaMedidasPreview = { tipo_produto: "generico", medidas: {}, medidas_corporais: corporaisPreviewRec, equivalencias: equivalenciasPreviewRec };
     }
     if (exigeMedidas && !tabelaMedidasPreview) {
       setFormError(
@@ -2189,6 +2204,8 @@ export default function CriarVariantesPage() {
           // Bloco corporal (de–até por tamanho) + escolha da guia — a publicação no ML
           // lê daqui pra decidir/criar a guia (publicar-anuncio/route.ts).
           corporais: parseMedidasCorporaisRecord(medidasCorporais),
+          // Equivalência de tamanho pro filtro do ML — a publicação lê daqui.
+          equivalencias: parseEquivalenciasRecord(equivalenciasTamanho),
         },
         mercadoLivre: mercadoLivre.categoryId
           ? {
@@ -2693,6 +2710,33 @@ export default function CriarVariantesPage() {
                   </button>
                 </div>
 
+                {medidasVista === "peca" && tamanhosLinhasCorporais.some((t) => tamanhoPrecisaEquivalencia(t)) && (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <span className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                      Equivalência no filtro do ML (coluna «Equivalências» da guia):
+                    </span>
+                    {tamanhosLinhasCorporais.filter((t) => tamanhoPrecisaEquivalencia(t)).map((tam) => (
+                      <label key={`eq-${tam}`} className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-700 dark:text-neutral-200">
+                        {tam}
+                        <input
+                          type="text"
+                          value={equivalenciasTamanho[tam] ?? ""}
+                          onChange={(e) =>
+                            setEquivalenciasTamanho((prev) => {
+                              const next = { ...prev };
+                              if (e.target.value.trim()) next[tam] = e.target.value;
+                              else delete next[tam];
+                              return next;
+                            })
+                          }
+                          placeholder="ex.: P-GG"
+                          className={`${inputDelicado} w-28 font-normal`}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                )}
+
                 {medidasVista === "peca" && (<>
                 <div className="space-y-2">
                   {/* Com categoria ML definida os tópicos vêm do domínio automaticamente —
@@ -2849,6 +2893,7 @@ export default function CriarVariantesPage() {
                       <thead>
                         <tr className="border-b border-neutral-200 bg-neutral-100 text-left font-medium text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
                           <th className="px-2 py-2 pl-3">Tamanho</th>
+                          <th className="border-l border-neutral-200 px-2 py-2 text-center dark:border-neutral-700">Equivalência</th>
                           {CAMPOS_CORPORAIS.map((campo) => (
                             <th key={`corp-h-${campo}`} colSpan={2} className="border-l border-neutral-200 px-2 py-2 text-center dark:border-neutral-700">
                               {ROTULO_CAMPO_CORPORAL[campo]}
@@ -2857,6 +2902,7 @@ export default function CriarVariantesPage() {
                         </tr>
                         <tr className="border-b border-neutral-200 bg-neutral-100 text-left text-[11px] text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
                           <th className="px-2 py-1 pl-3" />
+                          <th className="border-l border-neutral-200 px-2 py-1 text-center font-normal dark:border-neutral-700">filtro ML</th>
                           {CAMPOS_CORPORAIS.flatMap((campo) => [
                             <th key={`corp-de-${campo}`} className="border-l border-neutral-200 px-2 py-1 text-center font-normal dark:border-neutral-700">De (cm)</th>,
                             <th key={`corp-ate-${campo}`} className="px-2 py-1 text-center font-normal">Até (cm)</th>,
@@ -2868,6 +2914,27 @@ export default function CriarVariantesPage() {
                           return (
                             <tr key={`corp-${tam}`} className="border-b border-neutral-100 bg-white dark:border-neutral-800 dark:bg-neutral-900/30">
                               <td className="px-2 py-1.5 pl-3 font-semibold text-neutral-800 dark:text-neutral-100">{tam}</td>
+                              <td className="border-l border-neutral-100 px-1 py-1.5 dark:border-neutral-800">
+                                {tamanhoPrecisaEquivalencia(tam) ? (
+                                  <input
+                                    type="text"
+                                    value={equivalenciasTamanho[tam] ?? ""}
+                                    onChange={(e) =>
+                                      setEquivalenciasTamanho((prev) => {
+                                        const next = { ...prev };
+                                        if (e.target.value.trim()) next[tam] = e.target.value;
+                                        else delete next[tam];
+                                        return next;
+                                      })
+                                    }
+                                    placeholder="ex.: P-GG"
+                                    aria-label={`Equivalência no filtro do ML — tamanho ${tam}`}
+                                    className={`${inputDelicado} min-w-[5rem] text-center`}
+                                  />
+                                ) : (
+                                  <span className="block text-center text-neutral-400">{tam}</span>
+                                )}
+                              </td>
                               {CAMPOS_CORPORAIS.flatMap((campo) =>
                                 (["de", "ate"] as const).map((sufixo) => (
                                   <td
@@ -2890,7 +2957,7 @@ export default function CriarVariantesPage() {
                         })}
                         {tamanhosLinhasCorporais.length === 0 && (
                           <tr>
-                            <td colSpan={1 + CAMPOS_CORPORAIS.length * 2} className="px-3 py-3 text-xs text-neutral-500">
+                            <td colSpan={2 + CAMPOS_CORPORAIS.length * 2} className="px-3 py-3 text-xs text-neutral-500">
                               Escolha os tamanhos na aba «Variações» — as linhas aparecem aqui automaticamente.
                             </td>
                           </tr>

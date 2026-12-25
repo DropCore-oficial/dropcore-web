@@ -25,6 +25,7 @@ import {
   mlGuiaMedidasCompleta,
 } from "@/lib/mercadoLivreApiClient";
 import { parseMedidasCorporaisRecord, corporalLinhaCompletaParaMl } from "@/lib/medidasCorporais";
+import { parseEquivalenciasRecord, expandirEquivalenciaMl } from "@/lib/equivalenciaTamanhoMl";
 import { sellerCustoTotalPagoUnitario } from "@/lib/sellerCustoTotalPago";
 import { aplicarEstoqueSegurancaMl } from "@/lib/skuGrupoEstoqueCalculo";
 import { PESO_KG_MIN_PLAUSIVEL } from "@/lib/skuPesoPlausivel";
@@ -138,8 +139,15 @@ export async function POST(req: Request) {
   // (decisão do Sr Stark 2026-12-25): corporal completa pros tamanhos → sobe a guia
   // corporal (a do "descubra seu tamanho", a que o ML mais valoriza); senão guia da
   // peça como sempre. Preencher só uma das duas é suficiente.
-  const medidasJson = detalhes?.medidas as { corporais?: unknown } | undefined;
+  const medidasJson = detalhes?.medidas as { corporais?: unknown; equivalencias?: unknown } | undefined;
   const corporais = parseMedidasCorporaisRecord(medidasJson?.corporais);
+  // Equivalência de tamanho digitada pelo fornecedor (ex.: ÚNICO → "P-GG") — expande
+  // pra lista e vira os values de FILTRABLE_SIZE da guia (coluna "Equivalências").
+  const equivalenciasExp: Record<string, string[]> = {};
+  for (const [tam, raw] of Object.entries(parseEquivalenciasRecord(medidasJson?.equivalencias) ?? {})) {
+    const lista = expandirEquivalenciaMl(raw);
+    if (lista.length > 0) equivalenciasExp[tam] = lista;
+  }
   const corporalPorTamanho = new Map<string, Record<string, number>>();
   for (const [tam, row] of Object.entries(corporais ?? {})) {
     if (corporalLinhaCompletaParaMl(row)) corporalPorTamanho.set(tam, row);
@@ -323,6 +331,7 @@ export async function POST(req: Request) {
                 linhas: tamanhosCorporais.map((t) => ({ tamanho: t, row: corporalPorTamanho.get(t)! })),
                 valoresPermitidosTamanho: atributoTamanhoGuia?.valoresPermitidos,
                 valoresPermitidosFiltrableSize: atributoFiltrableSizeGuia?.valoresPermitidos,
+                equivalenciasPorTamanho: equivalenciasExp,
               },
               ctx
             );
@@ -370,6 +379,7 @@ export async function POST(req: Request) {
               linhas: linhasComMedida,
               valoresPermitidosTamanho: atributoTamanhoGuia?.valoresPermitidos,
               valoresPermitidosFiltrableSize: atributoFiltrableSizeGuia?.valoresPermitidos,
+              equivalenciasPorTamanho: equivalenciasExp,
             },
             ctx
           );

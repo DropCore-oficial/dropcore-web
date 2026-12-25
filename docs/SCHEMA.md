@@ -4829,3 +4829,17 @@ veste — era o que faltava). Estrutura confirmada lendo guia corporal REAL em p
   (`fornecedor/produtos/tabela-medidas`, `seller/catalogo/tabela-medidas`) devolvem
   `medidas_corporais`, e a do seller devolve o produto mesmo quando só a corporal
   está preenchida (antes, peça vazia = tabela nenhuma).
+
+### Equivalência de tamanhos (coluna "Equivalências" da guia do ML) — 2026-12-25
+
+Coluna **`produto_tabela_medidas.equivalencias jsonb`** (`{ "ÚNICO": "P-GG" }`, script
+`add-equivalencias-produto-tabela-medidas.sql`, APLICADO): o fornecedor digita a
+equivalência por tamanho direto na tabela corporal do wizard (coluna "Equivalência"
+logo após "Tamanho", igual ao layout do ML — só aparece pra tamanho fora do padrão de
+letras: ÚNICO, numérico). `lib/equivalenciaTamanhoMl.ts` expande "P-GG"/"P,M,G" pra
+lista na publicação e vira os values (MULTIVALOR) do `FILTRABLE_SIZE` — substitui o
+"M" fixo provisório de 2026-11-25; a guia manual real da Consenso no ML já usava
+"PP,P,M,G,GG". Espelho em `detalhes_produto_json.medidas.equivalencias` (publicação
+lê de lá); transita no payload `tabela_medidas.equivalencias` por todas as rotas e
+entra no rascunho (`equivalenciasTamanho`). Sem equivalência digitada → comportamento
+histórico (match direto ou "M").

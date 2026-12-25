@@ -46,7 +46,12 @@ export async function GET(req: Request) {
 
     return NextResponse.json({
       aprovada: aprovada
-        ? { tipo_produto: aprovada.tipo_produto, medidas: aprovada.medidas, medidas_corporais: aprovada.medidas_corporais ?? null }
+        ? {
+            tipo_produto: aprovada.tipo_produto,
+            medidas: aprovada.medidas,
+            medidas_corporais: aprovada.medidas_corporais ?? null,
+            equivalencias: aprovada.equivalencias ?? null,
+          }
         : null,
       pendente,
     });
@@ -132,9 +137,10 @@ export async function PUT(req: Request) {
         medidas: {
           ...medidasAtual,
           linhas: linhasMedidas,
-          // Espelha o bloco corporal no json do pai — é daqui que a publicação no ML lê
-          // pra criar a guia BODY_MEASURE. Só mexe quando o payload traz o campo.
+          // Espelha o bloco corporal e a equivalência no json do pai — é daqui que a
+          // publicação no ML lê pra criar a guia. Só mexe quando o payload traz o campo.
           ...(payload.medidas_corporais !== undefined ? { corporais: payload.medidas_corporais } : {}),
+          ...(payload.equivalencias !== undefined ? { equivalencias: payload.equivalencias } : {}),
         },
       });
       await supabaseAdmin

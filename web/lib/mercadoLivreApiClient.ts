@@ -981,7 +981,33 @@ export type MercadoLivreCriarGuiaMedidasInput = {
    * decisão confirmada com o Sr Stark: usa "M" como aproximação só pro filtro interno do ML —
    * o valor real ("Único") continua correto em `SIZE`, visível pro comprador. */
   valoresPermitidosFiltrableSize?: string[];
+  /** Equivalência digitada pelo fornecedor por tamanho (já EXPANDIDA — ex.
+   * {"ÚNICO": ["P","M","G","GG"]}): vira os values de FILTRABLE_SIZE (coluna
+   * "Equivalências" da guia). Decisão do Sr Stark 2026-12-25 — substitui o "M" fixo. */
+  equivalenciasPorTamanho?: Record<string, string[]>;
 };
+
+
+/** Values de FILTRABLE_SIZE de uma linha da guia: equivalência digitada pelo
+ * fornecedor (multivalor, validada contra a lista da categoria) quando existir;
+ * senão o comportamento histórico (match direto ou "M" de aproximação). */
+function filtrableSizeValuesDaLinha(
+  tamanho: string,
+  equivalencias: Record<string, string[]> | undefined,
+  permitidos: string[] | undefined,
+  fallback: string
+): { name: string }[] {
+  const eq = equivalencias?.[tamanho.trim().toUpperCase()];
+  if (eq && eq.length > 0) {
+    const validos: string[] = [];
+    for (const e of eq) {
+      const m = permitidos ? melhorValorPermitidoMl(e, permitidos) : e;
+      if (m && !validos.includes(m)) validos.push(m);
+    }
+    if (validos.length > 0) return validos.map((name) => ({ name }));
+  }
+  return [{ name: fallback }];
+}
 
 /** Cria uma guia de medidas customizada (`measure_type: CLOTHING_MEASURE`) a partir da
  * tabela de medidas que o fornecedor já preenche no cadastro (`skus.detalhes_produto_json.
@@ -1032,7 +1058,7 @@ export async function mlCriarGuiaMedidas(
         return {
           attributes: [
             { id: "SIZE", values: [{ name: tamanhoResolvido }] },
-            { id: "FILTRABLE_SIZE", values: [{ name: filtrableSizeResolvido }] },
+            { id: "FILTRABLE_SIZE", values: filtrableSizeValuesDaLinha(l.tamanho, input.equivalenciasPorTamanho, input.valoresPermitidosFiltrableSize, filtrableSizeResolvido) },
             ...atributosMedida,
           ],
         };
@@ -1111,6 +1137,8 @@ export type MercadoLivreCriarGuiaCorporalInput = {
   linhas: { tamanho: string; row: Record<string, number> }[];
   valoresPermitidosTamanho?: string[];
   valoresPermitidosFiltrableSize?: string[];
+  /** Ver `MercadoLivreCriarGuiaMedidasInput.equivalenciasPorTamanho`. */
+  equivalenciasPorTamanho?: Record<string, string[]>;
 };
 
 /** Cria a guia CORPORAL (`measure_type: BODY_MEASURE`) — é a que o ML usa no "descubra
@@ -1157,7 +1185,7 @@ export async function mlCriarGuiaMedidasCorporal(
         return {
           attributes: [
             { id: "SIZE", values: [{ name: tamanhoResolvido }] },
-            { id: "FILTRABLE_SIZE", values: [{ name: filtrableSizeResolvido }] },
+            { id: "FILTRABLE_SIZE", values: filtrableSizeValuesDaLinha(l.tamanho, input.equivalenciasPorTamanho, input.valoresPermitidosFiltrableSize, filtrableSizeResolvido) },
             ...atributosMedida,
           ],
         };

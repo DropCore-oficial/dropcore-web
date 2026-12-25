@@ -2,6 +2,7 @@ import type { Medida } from "@/lib/fornecedorCriarVariantesRascunho";
 import { ordenarTamanhosLista } from "@/lib/fornecedorVariantesUi";
 import { getColunasTabelaMedidas, inferirTipo, type TipoProduto } from "@/lib/tipoProduto";
 import { parseMedidasCorporaisRecord } from "@/lib/medidasCorporais";
+import { parseEquivalenciasRecord } from "@/lib/equivalenciaTamanhoMl";
 
 export type TabelaMedidasPayload = {
   tipo_produto: string;
@@ -10,6 +11,9 @@ export type TabelaMedidasPayload = {
    * ver lib/medidasCorporais.ts. Opcional: payload antigo sem o campo não mexe no que
    * já está salvo. */
   medidas_corporais?: Record<string, Record<string, number>> | null;
+  /** Equivalência de tamanho pro filtro do ML por tamanho (ex.: { "ÚNICO": "P-GG" }) —
+   * texto cru digitado; expansão em lib/equivalenciaTamanhoMl.ts na publicação. */
+  equivalencias?: Record<string, string> | null;
 };
 
 function normalizeTopico(s: string): string {
@@ -153,6 +157,7 @@ export function parseTabelaMedidasRecord(raw: unknown): TabelaMedidasPayload | n
   if (Object.keys(medidas).length === 0 && !corporais) return null;
   const out: TabelaMedidasPayload = { tipo_produto: tipo, medidas };
   if (corporais !== undefined) out.medidas_corporais = corporais;
+  if ("equivalencias" in tm) out.equivalencias = parseEquivalenciasRecord(tm.equivalencias);
   return out;
 }
 

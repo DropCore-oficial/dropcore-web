@@ -9,6 +9,8 @@ export type TabelaMedidasRow = {
   /** Bloco corporal (faixas de–até por tamanho, formato do guia BODY_MEASURE do ML) —
    * ver lib/medidasCorporais.ts. null/ausente = fornecedor ainda não preencheu. */
   medidas_corporais?: Record<string, Record<string, number>> | null;
+  /** Equivalência de tamanho pro filtro do ML (ex.: { "ÚNICO": "P-GG" }). */
+  equivalencias?: Record<string, string> | null;
 };
 
 export type TabelaMedidasUpsertContext = {
@@ -81,7 +83,7 @@ export async function getProdutoTabelaMedidas(
   const gk = grupoKey.trim().toUpperCase();
   const { data, error } = await sb
     .from("produto_tabela_medidas")
-    .select("tipo_produto, medidas, medidas_corporais")
+    .select("tipo_produto, medidas, medidas_corporais, equivalencias")
     .eq("grupo_key", gk)
     .maybeSingle();
   if (error) throw error;
@@ -90,6 +92,7 @@ export async function getProdutoTabelaMedidas(
     tipo_produto: data.tipo_produto ?? "generico",
     medidas: (data.medidas as Record<string, Record<string, number>>) ?? {},
     medidas_corporais: (data.medidas_corporais as Record<string, Record<string, number>> | null) ?? null,
+    equivalencias: (data.equivalencias as Record<string, string> | null) ?? null,
   };
 }
 
@@ -150,6 +153,7 @@ export async function upsertProdutoTabelaMedidas(
   // Só toca a coluna quando o payload traz o bloco — payload antigo (sem o campo) não
   // apaga um corporal já salvo por outra tela.
   if (payload.medidas_corporais !== undefined) base.medidas_corporais = payload.medidas_corporais;
+  if (payload.equivalencias !== undefined) base.equivalencias = payload.equivalencias;
 
   const canonical = { grupo_key: gk, ...base };
   const { error: canonicalErr } = await sb
