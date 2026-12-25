@@ -177,6 +177,42 @@ type KitComboDraft = {
   nomeEditado: boolean;
 };
 
+/** Plural PT da 1ª palavra do nome (o tipo da peça: Vestido→Vestidos, Camisa→Camisas,
+ * Calça→Calças, Short→Shorts). Cobre as regras comuns de vestuário; casos raros o
+ * fornecedor ajusta no campo (que é editável). */
+function pluralPalavra(w: string): string {
+  const l = w.toLowerCase();
+  if (/ão$/.test(l)) return w.slice(0, -2) + "ões"; // maioria (cordão→cordões)
+  if (/[aeiou]$/.test(l)) return w + "s";
+  if (/[rz]$/.test(l)) return w + "es";
+  if (/m$/.test(l)) return w.slice(0, -1) + "ns";
+  if (/l$/.test(l)) return w.slice(0, -1) + "is";
+  if (/s$/.test(l)) return w; // já plural/invariável
+  return w + "s"; // consoante solta (ex.: Short→Shorts)
+}
+
+/** Nome do kit pro comprador: "Kit N {Peça}{qualificador} {resto do nome}" pluralizando
+ * só o tipo da peça (1ª palavra). O qualificador (ex.: "Iguais" na cor única) entra
+ * LOGO APÓS a peça, não no fim do nome (decisão do Sr Stark 2026-12-25 — com nome longo
+ * o sufixo no fim fica longe de "Vestidos"). Cores variadas = sem qualificador. Nome que
+ * já começa com Kit/Combo/Conjunto não duplica. qtd null = sem número. */
+function nomeKitExibicao(nomeBase: string, qtd: number | null, qualificador: string): string {
+  const nb = nomeBase.trim();
+  if (!nb) return "";
+  if (/^(kit|combo|conjunto)\b/i.test(nb)) {
+    return qtd ? `Kit ${qtd} unidades · ${nb}` : `Kit · ${nb}`;
+  }
+  const [primeira, ...resto] = nb.split(/\s+/);
+  const peca = qtd && qtd > 1 ? pluralPalavra(primeira) : primeira;
+  const nomePluralizado = [peca, qualificador.trim(), ...resto].filter(Boolean).join(" ");
+  return qtd ? `Kit ${qtd} ${nomePluralizado}` : `Kit ${nomePluralizado}`;
+}
+
+/** Total de peças de um combo (soma das quantidades das cores). */
+function totalPecasCombo(c: KitComboDraft): number {
+  return c.cores.reduce((acc, cor) => acc + (Number(c.quantidades[cor]) || 1), 0);
+}
+
 const ORDEM_TAMANHOS_KIT = ["PP", "P", "M", "G", "GG", "XG", "XGG", "EG", "EGG", "U", "ÚNICO"];
 
 /** Ordena tamanhos na sequência usual (P/M/G/GG...); desconhecidos vão pro fim, alfabético. */
@@ -484,6 +520,31 @@ export default function FornecedorProdutosPage() {
       }))
       .sort((a, b) => a.paiKey.localeCompare(b.paiKey));
   }, [produtosParaGrupos]);
+
+  // Nome automático do kit pro comprador: "Kit N Vestidos Iguais" (cor única) / "Kit N
+   // Vestidos" (cores variadas) — pluraliza só o tipo da peça. Centralizado aqui pra o
+   // modo variada recalcular quando os combos mudam (total de peças sai da soma das
+   // quantidades). Para de atualizar assim que o fornecedor edita o campo.
+  useEffect(() => {
+    if (kitNomeEditado || !kitGrupoKey) return;
+    const g = grupos.find((x) => x.paiKey === kitGrupoKey);
+    const nb = (g?.pai ?? g?.filhos[0])?.nome_produto ?? "";
+    if (!nb) {
+      setKitNome("");
+      return;
+    }
+    if (kitTipo === "unica") {
+      // 2 peças da mesma cor → "Kit 2 Vestidos Iguais ...".
+      setKitNome(nomeKitExibicao(nb, kitQtd, "Iguais"));
+      return;
+    }
+    // Cores variadas: "Kit 2 Vestidos" (sem sufixo). Usa o total de peças do combo
+    // quando todos os combos preenchidos têm o MESMO total; se variam (ou nenhum
+    // montado ainda), fica sem número.
+    const totais = kitCombos.filter((c) => c.cores.length >= 2).map(totalPecasCombo);
+    const qtd = totais.length > 0 && totais.every((t) => t === totais[0]) ? totais[0] : null;
+    setKitNome(nomeKitExibicao(nb, qtd, ""));
+  }, [kitGrupoKey, kitTipo, kitQtd, kitCombos, kitNomeEditado, grupos]);
 
   function statusAlteracaoGrupo(g: GrupoProduto): "pendente" | "aprovado" | "rejeitado" | null {
     const ids = [...(g.pai ? [g.pai.id] : []), ...g.filhos.map((f) => f.id)];
@@ -2205,11 +2266,9 @@ export default function FornecedorProdutosPage() {
                           const key = e.target.value;
                           setKitGrupoKey(key);
                           const g = gruposElegiveis.find((x) => x.paiKey === key);
-                          const nb = (g?.pai ?? g?.filhos[0])?.nome_produto ?? "";
-                          if (kitTipo === "unica") {
-                            if (!kitNomeEditado) setKitNome(nb ? `Kit ${kitQtd}x ${nb}` : "");
-                          } else {
-                            if (!kitNomeEditado) setKitNome(nb ? `Kit ${nb}` : "");
+                          // Nome default é montado pelo useEffect central (pluralização
+                          // + sufixo por modo); aqui só cuida do reset dos combos.
+                          if (kitTipo === "variada") {
                             const tamanhosNovoGrupo = g
                               ? ordenarTamanhosKit(dedupeSemCase(g.filhos.map((f) => f.tamanho).filter((t): t is string => !!t)))
                               : [];
@@ -2237,9 +2296,8 @@ export default function FornecedorProdutosPage() {
                           <select
                             value={kitQtd}
                             onChange={(e) => {
-                              const q = Number(e.target.value);
-                              setKitQtd(q);
-                              if (!kitNomeEditado && nomeBase) setKitNome(`Kit ${q}x ${nomeBase}`);
+                              // Nome recalculado pelo useEffect central ao mudar kitQtd.
+                              setKitQtd(Number(e.target.value));
                             }}
                             className="mt-1 w-full rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-2 text-sm text-[var(--foreground)]"
                           >
