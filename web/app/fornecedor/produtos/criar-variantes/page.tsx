@@ -660,7 +660,14 @@ function estadoInicialRascunhoVazio(): RascunhoCriarVariantesV1 {
 export default function CriarVariantesPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { modoAdmin } = useFornecedorAdminContexto();
+  const { modoAdmin, fornecedorIdAdmin } = useFornecedorAdminContexto();
+  // Volta pro catálogo de onde o usuário veio SEM passar pela barra de cima (pedido do
+  // Sr Stark 2026-12-25): admin cai direto na lista de produtos do MESMO fornecedor que
+  // está editando; fornecedor cai em "Meus produtos".
+  const voltarCatalogoHref =
+    modoAdmin && fornecedorIdAdmin
+      ? `/admin/produtos-fornecedor?fornecedor_id=${encodeURIComponent(fornecedorIdAdmin)}`
+      : "/fornecedor/produtos";
   const grupoEdicao = (searchParams.get("editar") ?? "").trim().toUpperCase();
   const modoEdicao = grupoEdicao.length > 0;
   const tabsNavRef = useRef<HTMLDivElement | null>(null);
@@ -2536,6 +2543,12 @@ export default function CriarVariantesPage() {
       <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] z-20 border-b border-[var(--card-border)] bg-[var(--card)] shadow-sm md:static md:top-auto md:z-auto md:shadow-none">
         <div className="dropcore-shell-6xl flex items-center justify-between gap-3 py-3">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+            <Link
+              href={voltarCatalogoHref}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+            >
+              <span aria-hidden>←</span> Voltar
+            </Link>
             <h1 className="min-w-0 truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100 sm:text-base">
               {modoEdicao ? "Editar produto" : "Criar variantes"}
             </h1>
@@ -4118,6 +4131,12 @@ export default function CriarVariantesPage() {
                 <div className="h-px bg-neutral-200/90 dark:bg-neutral-800" aria-hidden />
 
                 <div className="hidden md:flex md:justify-end md:gap-2.5">
+                  <Link
+                    href={voltarCatalogoHref}
+                    className="mr-auto inline-flex items-center gap-1 rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+                  >
+                    <span aria-hidden>←</span> Voltar ao catálogo
+                  </Link>
                   {!modoEdicao && (
                     <button
                       type="button"
