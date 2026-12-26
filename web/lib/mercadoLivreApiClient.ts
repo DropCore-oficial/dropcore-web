@@ -945,6 +945,16 @@ const ATRIBUTO_MEDIDA_POR_DOMINIO: Record<string, Partial<Record<CampoMedida, st
     ombro: "GARMENT_SHOULDER_WIDTH_FROM",
     manga: "GARMENT_SLEEVE_LENGTH_FROM",
   },
+  // Camiseta esportiva — mesmos campos de T_SHIRTS. Achado real 2026-12-25 (camisetas
+  // Djulios, MLB270224): domínio fora deste mapa fazia a guia subir SEM nenhuma medida
+  // nas rows e o ML recusava com "Required attribute GARMENT_CHEST_WIDTH_FROM was not
+  // found" — erro idêntico ao de busto faltante, o que mascarou o diagnóstico.
+  SPORT_T_SHIRTS: {
+    busto: "GARMENT_CHEST_WIDTH_FROM",
+    comprimento: "GARMENT_LENGTH_FROM",
+    ombro: "GARMENT_SHOULDER_WIDTH_FROM",
+    manga: "GARMENT_SLEEVE_LENGTH_FROM",
+  },
   DRESSES: {
     busto: "GARMENT_CHEST_WIDTH_FROM",
     cintura: "GARMENT_WAIST_WIDTH_FROM",
