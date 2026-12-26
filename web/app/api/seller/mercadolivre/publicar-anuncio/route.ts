@@ -109,6 +109,7 @@ export async function POST(req: Request) {
         linhas?: {
           tamanho?: string;
           busto?: number;
+          largura?: number;
           comprimento?: number;
           ombro?: number;
           manga?: number;
@@ -128,6 +129,12 @@ export async function POST(req: Request) {
     if (!tam) continue;
     const row: LinhaMedida = {};
     if (typeof linha.busto === "number") row.busto = linha.busto;
+    // "Largura" da peça deitada = largura do peito (GARMENT_CHEST_WIDTH) — sinônimo de
+    // busto quando o fornecedor preencheu a tabela com essa coluna (caso real 2026-12-25:
+    // camiseta DJU006 cadastrada com largura 49–52 e sem busto; o ML recusou a guia
+    // inteira com "Required attribute GARMENT_CHEST_WIDTH_FROM was not found" nos 4
+    // tamanhos). Só entra quando busto não veio — busto explícito sempre vence.
+    else if (typeof linha.largura === "number") row.busto = linha.largura;
     if (typeof linha.comprimento === "number") row.comprimento = linha.comprimento;
     if (typeof linha.ombro === "number") row.ombro = linha.ombro;
     if (typeof linha.manga === "number") row.manga = linha.manga;
