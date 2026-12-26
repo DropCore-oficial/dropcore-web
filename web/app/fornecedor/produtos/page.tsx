@@ -763,6 +763,17 @@ export default function FornecedorProdutosPage() {
         {/* Header — só título */}
         <header className="overflow-visible rounded-2xl border border-[var(--card-border)] bg-[var(--card)] p-4 shadow-sm sm:p-5">
           <div className="min-w-0 space-y-1">
+            {/* Só no modo admin: volta pra tela de escolher fornecedor sem passar pela
+                barra de cima (pedido do Sr Stark 25/12, par do Voltar do wizard). O
+                fornecedor logado não tem "voltar" — esta já é a tela inicial dele. */}
+            {modoAdmin && (
+              <Link
+                href="/admin/catalogo"
+                className="mb-2 inline-flex items-center gap-1 rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10"
+              >
+                <span aria-hidden>←</span> Voltar ao catálogo
+              </Link>
+            )}
             <div className="flex items-center gap-2 sm:gap-3">
               <h1 className="min-w-0 truncate text-2xl font-bold tracking-tight text-[var(--foreground)] sm:text-3xl">Meus produtos</h1>
               <span
