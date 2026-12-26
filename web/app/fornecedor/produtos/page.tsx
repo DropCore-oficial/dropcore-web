@@ -354,6 +354,15 @@ function grupoTodosInativos(g: GrupoProduto): boolean {
   return linhas.length > 0 && linhas.every((p) => (p.status || "").toLowerCase() !== "ativo");
 }
 
+/** Grupo INTEIRO sem estoque (todas as variantes zeradas) — decisão do Sr Stark
+ * 2026-12-25: vai pro fim da lista e o card fica desbotado estilo Shopee. Uma única
+ * cor zerada NÃO conta (o produto segue vendável nas outras). Olha as variantes
+ * (filhos); grupo sem filhos olha o pai. */
+function grupoSemEstoque(g: GrupoProduto): boolean {
+  const linhas = g.filhos.length > 0 ? g.filhos : g.pai ? [g.pai] : [];
+  return linhas.length > 0 && linhas.every((p) => Number(p.estoque_atual ?? 0) <= 0);
+}
+
 export default function FornecedorProdutosPage() {
   const router = useRouter();
   const pathname = usePathname();
@@ -570,12 +579,17 @@ export default function FornecedorProdutosPage() {
   }
 
   const gruposFiltrados = useMemo(() => {
-    if (!filtroInativo && !filtroPendente) return grupos;
-    return grupos.filter((g) => {
-      if (filtroInativo && !grupoTodosInativos(g)) return false;
-      if (filtroPendente && statusAlteracaoGrupo(g) !== "pendente") return false;
-      return true;
-    });
+    const base =
+      !filtroInativo && !filtroPendente
+        ? grupos
+        : grupos.filter((g) => {
+            if (filtroInativo && !grupoTodosInativos(g)) return false;
+            if (filtroPendente && statusAlteracaoGrupo(g) !== "pendente") return false;
+            return true;
+          });
+    // Grupo inteiro zerado desce pro fim da lista (ordem de SKU preservada dentro de
+    // cada bloco — sort estável) — decisão do Sr Stark 2026-12-25, par do card desbotado.
+    return [...base].sort((a, b) => Number(grupoSemEstoque(a)) - Number(grupoSemEstoque(b)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grupos, filtroInativo, filtroPendente, alteracoesStatus]);
 
@@ -1070,6 +1084,10 @@ export default function FornecedorProdutosPage() {
                 const baseVariantes = g.filhos.length > 0 ? g.filhos : linhas;
                 const gruposCor = agruparVariantesPorCor(baseVariantes);
                 const todosInativos = grupoTodosInativos(g);
+                // Grupo inteiro zerado: card desbotado estilo Shopee (decisão do Sr Stark
+                // 2026-12-25). SÓ visual — expandir/editar/menu seguem funcionando normal
+                // (opacity não bloqueia clique). Expandido volta ao normal pra editar.
+                const semEstoque = grupoSemEstoque(g);
                 // Peças por unidade do grupo: kit soma as quantidades da receita (kit de 2
                 // vestidos = 2); produto normal = 1. Usado pra mostrar a Taxa CD cheia do
                 // kit (taxa × peças), já que a cobrança é por peça.
@@ -1081,7 +1099,10 @@ export default function FornecedorProdutosPage() {
                   <div key={g.paiKey} className="bg-[var(--card)]">
                     {/* Cabeçalho do produto — mobile: coluna; sm+: linha */}
                     <div
-                      className="flex min-w-0 cursor-pointer flex-col gap-3 px-3 py-3 sm:flex-row sm:flex-nowrap sm:items-center sm:gap-4 sm:px-4 sm:py-3 hover:bg-[var(--muted)]/10"
+                      className={cn(
+                        "flex min-w-0 cursor-pointer flex-col gap-3 px-3 py-3 sm:flex-row sm:flex-nowrap sm:items-center sm:gap-4 sm:px-4 sm:py-3 hover:bg-[var(--muted)]/10",
+                        semEstoque && !exp && "opacity-55 grayscale-[0.6] hover:opacity-80"
+                      )}
                       onClick={() => toggleExpandido(g.paiKey)}
                     >
                       <div className="flex min-w-0 flex-1 items-start gap-3 overflow-visible sm:min-w-[0]">
@@ -1128,6 +1149,11 @@ export default function FornecedorProdutosPage() {
                                     )}
                                   >
                                     Inativo
+                                  </span>
+                                )}
+                                {semEstoque && !todosInativos && (
+                                  <span className="shrink-0 rounded-full bg-[var(--muted)]/15 px-2.5 py-1 text-xs font-medium text-[var(--muted)]">
+                                    Sem estoque
                                   </span>
                                 )}
                                 {statusAlteracaoGrupo(g) === "pendente" && (

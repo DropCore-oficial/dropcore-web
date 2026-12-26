@@ -508,7 +508,12 @@ export function SellerListaGrupoArmazem({
   return (
     <div className="overflow-visible rounded-xl border border-[var(--card-border)] bg-[var(--card)] shadow-sm transition-colors hover:border-emerald-500/25 dark:shadow-none">
       <div
-        className="cursor-pointer px-3 py-3 transition-colors hover:bg-[var(--muted)]/[0.06] sm:px-4 sm:py-3.5"
+        className={cn(
+          "cursor-pointer px-3 py-3 transition-colors hover:bg-[var(--muted)]/[0.06] sm:px-4 sm:py-3.5",
+          // Grupo INTEIRO zerado: desbotado estilo Shopee (decisão do Sr Stark 2026-12-25).
+          // Só visual — expandir/habilitar seguem clicáveis; expandido volta ao normal.
+          sg === "sem_estoque" && !exp && "opacity-55 grayscale-[0.6] hover:opacity-80"
+        )}
         onClick={onToggleExpand}
       >
         <div className="flex w-full min-w-0 items-start gap-3 sm:gap-3.5">

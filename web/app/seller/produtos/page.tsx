@@ -177,20 +177,30 @@ export default function SellerProdutosPage() {
   const gruposBase = useMemo(() => agruparPaiFilhos(itemsFiltradosBusca), [itemsFiltradosBusca]);
 
   const grupos = useMemo(() => {
-    if (filtroStatus === "todos") return gruposBase;
-    return gruposBase.filter((g) => {
-      const list = [g.pai, ...g.filhos].filter(Boolean) as SellerCatalogoItem[];
-      if (filtroStatus === "ativos") {
-        return list.some((it) => str(it.status).toLowerCase() === "ativo" && (it.estoque_atual ?? 0) > 0);
-      }
-      if (filtroStatus === "desligados") {
-        return list.some((it) => str(it.status).toLowerCase() !== "ativo");
-      }
-      if (filtroStatus === "sem_estoque") {
-        return list.some((it) => str(it.status).toLowerCase() === "ativo" && (it.estoque_atual ?? 0) <= 0);
-      }
-      return list.some((it) => !skuProntoParaVender(it));
-    });
+    const base =
+      filtroStatus === "todos"
+        ? gruposBase
+        : gruposBase.filter((g) => {
+            const list = [g.pai, ...g.filhos].filter(Boolean) as SellerCatalogoItem[];
+            if (filtroStatus === "ativos") {
+              return list.some((it) => str(it.status).toLowerCase() === "ativo" && (it.estoque_atual ?? 0) > 0);
+            }
+            if (filtroStatus === "desligados") {
+              return list.some((it) => str(it.status).toLowerCase() !== "ativo");
+            }
+            if (filtroStatus === "sem_estoque") {
+              return list.some((it) => str(it.status).toLowerCase() === "ativo" && (it.estoque_atual ?? 0) <= 0);
+            }
+            return list.some((it) => !skuProntoParaVender(it));
+          });
+    // Grupo INTEIRO zerado desce pro fim (sort estável preserva a ordem de SKU dentro de
+    // cada bloco) — decisão do Sr Stark 2026-12-25, par do card desbotado estilo Shopee.
+    // Uma cor zerada sozinha não conta: o produto segue vendável nas outras.
+    const semEstoqueGrupo = (g: (typeof gruposBase)[number]) => {
+      const vars = g.filhos.length > 0 ? g.filhos : g.pai ? [g.pai] : [];
+      return vars.length > 0 && vars.every((it) => Number(it.estoque_atual ?? 0) <= 0);
+    };
+    return [...base].sort((a, b) => Number(semEstoqueGrupo(a)) - Number(semEstoqueGrupo(b)));
   }, [gruposBase, filtroStatus]);
 
   // Busca/filtro mudou o recorte — volta pra página 1 (senão pode "sumir" tudo se a
