@@ -634,6 +634,15 @@ export async function POST(req: Request) {
       resultado = await mlCriarAnuncio({ ...baseAnuncio, familyName: undefined }, ctx);
     }
 
+    if (!resultado.ok && /\[title\]|field[s]? .*title.* (is|are) invalid/i.test(resultado.erro)) {
+      // Achado real 2026-12-25 (chaveiro Djulios, domínio SPORTS_AND_FITNESS): o inverso do
+      // caso acima — ML recusa o TÍTULO junto do family_name ("The fields [title] are invalid
+      // for requested call"), o que varia por domínio (nas categorias de roupa os dois juntos
+      // passam, achado 2026-11-24). Fallback: omite o título e deixa o family_name nomear/
+      // agrupar o anúncio, igual já fazemos de propósito quando há guia de medidas.
+      resultado = await mlCriarAnuncio({ ...baseAnuncio, titulo: undefined, familyName: familyNamePreferido }, ctx);
+    }
+
     if (!resultado.ok) {
       ignoradas.push({ sku: r.sku, motivo: `Mercado Livre recusou: ${resultado.erro}` });
       continue;
