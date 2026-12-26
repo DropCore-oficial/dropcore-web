@@ -158,11 +158,19 @@ describe("gerarMensalidadesParaOrgCiclo — primeira cobrança vs. reativação 
 });
 
 describe("gerarMensalidadesParaOrgCiclo — teste grátis do portal", () => {
+  // No fuso de São Paulo, IGUAL à implementação (hojeYmdSaoPaulo) — calcular em UTC via
+  // toISOString() fazia o teste quebrar sozinho toda noite entre 21h e meia-noite BRT
+  // (UTC já virou o dia seguinte, SP não; flake real pego em 2026-12-25 às 21h).
   function ymd(d: Date): string {
-    return d.toISOString().slice(0, 10);
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Sao_Paulo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(d);
   }
   function cicloDe(d: Date): string {
-    return d.toISOString().slice(0, 7);
+    return ymd(d).slice(0, 7);
   }
 
   it("teste ativo terminando NESTE mês: gera já, com vencimento = data do fim do teste", async () => {
