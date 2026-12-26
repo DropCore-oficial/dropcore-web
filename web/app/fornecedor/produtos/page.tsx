@@ -1114,7 +1114,12 @@ export default function FornecedorProdutosPage() {
                     <div
                       className={cn(
                         "flex min-w-0 cursor-pointer flex-col gap-3 px-3 py-3 sm:flex-row sm:flex-nowrap sm:items-center sm:gap-4 sm:px-4 sm:py-3 hover:bg-[var(--muted)]/10",
-                        semEstoque && !exp && "opacity-55 grayscale-[0.6] hover:opacity-80"
+                        // Com o menu «...» aberto o card volta ao nítido: o dropdown fica
+                        // dentro deste nó e herdaria a opacidade (menu translúcido vazando o
+                        // card de baixo, achado do Sr Stark 26/12 — irmão do bug do modal).
+                        semEstoque &&
+                          !exp &&
+                          "opacity-55 grayscale-[0.6] hover:opacity-80 has-[[data-menu-acoes][open]]:opacity-100 has-[[data-menu-acoes][open]]:grayscale-0"
                       )}
                       onClick={() => toggleExpandido(g.paiKey)}
                     >
