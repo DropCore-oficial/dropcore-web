@@ -1077,7 +1077,7 @@ export default function FornecedorProdutosPage() {
                 )}
               </div>
             ) : (
-              gruposFiltrados.map((g) => {
+              gruposFiltrados.map((g, idxGrupo) => {
                 const representante = g.pai ?? g.filhos[0];
                 const exp = expandido.has(g.paiKey);
                 const linhas = [...(g.pai ? [g.pai] : []), ...g.filhos];
@@ -1095,8 +1095,21 @@ export default function FornecedorProdutosPage() {
                 const pecasPorUnidade = receitaKit
                   ? receitaKit.reduce((acc, c) => acc + Math.max(1, Math.round(Number(c.quantidade) || 1)), 0)
                   : 1;
+                // Separador antes do PRIMEIRO zerado — divide "disponíveis" × "sem estoque"
+                // de forma explícita (par do selo ESGOTADO na foto, Sr Stark 26/12).
+                const mostrarSeparadorSemEstoque =
+                  semEstoque && (idxGrupo === 0 || !grupoSemEstoque(gruposFiltrados[idxGrupo - 1]));
                 return (
                   <div key={g.paiKey} className="bg-[var(--card)]">
+                    {mostrarSeparadorSemEstoque && (
+                      <div className="flex items-center gap-3 px-3 py-2.5 sm:px-4">
+                        <span className="h-px flex-1 bg-[var(--card-border)]" aria-hidden />
+                        <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                          Sem estoque ({gruposFiltrados.filter(grupoSemEstoque).length})
+                        </span>
+                        <span className="h-px flex-1 bg-[var(--card-border)]" aria-hidden />
+                      </div>
+                    )}
                     {/* Cabeçalho do produto — mobile: coluna; sm+: linha */}
                     <div
                       className={cn(
@@ -1124,8 +1137,13 @@ export default function FornecedorProdutosPage() {
                             <path d="M9 18l6-6-6-6" />
                           </svg>
                         </button>
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--card-border)] bg-[var(--muted)]/10">
+                        <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--card-border)] bg-[var(--muted)]/10">
                           <MiniaturaListaGrupo g={g} todosProdutos={produtos} />
+                          {semEstoque && (
+                            <span className="absolute inset-x-0 bottom-0 bg-neutral-900/80 py-px text-center text-[7px] font-bold uppercase tracking-wide text-white">
+                              Esgotado
+                            </span>
+                          )}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex min-w-0 items-start justify-between gap-2">

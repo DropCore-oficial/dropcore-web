@@ -33,6 +33,14 @@ import { cn } from "@/lib/utils";
 
 /** Números de página com reticências pra não estourar a barra quando há muitas páginas
  * (mesmo padrão de web/app/seller/pedidos/page.tsx). */
+/** Grupo INTEIRO sem estoque (todas as variantes zeradas) — vai pro fim da lista,
+ * desbotado, com selo ESGOTADO na foto e separador "Sem estoque" antes do bloco
+ * (decisões do Sr Stark 25–26/12). Uma cor zerada sozinha não conta. */
+function grupoCatalogoSemEstoque(g: { pai: SellerCatalogoItem | null; filhos: SellerCatalogoItem[] }): boolean {
+  const vars = g.filhos.length > 0 ? g.filhos : g.pai ? [g.pai] : [];
+  return vars.length > 0 && vars.every((it) => Number(it.estoque_atual ?? 0) <= 0);
+}
+
 function getPageNumbers(current: number, total: number): (number | "...")[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
   const pages: (number | "...")[] = [1];
@@ -196,12 +204,10 @@ export default function SellerProdutosPage() {
     // Grupo INTEIRO zerado desce pro fim (sort estável preserva a ordem de SKU dentro de
     // cada bloco) — decisão do Sr Stark 2026-12-25, par do card desbotado estilo Shopee.
     // Uma cor zerada sozinha não conta: o produto segue vendável nas outras.
-    const semEstoqueGrupo = (g: (typeof gruposBase)[number]) => {
-      const vars = g.filhos.length > 0 ? g.filhos : g.pai ? [g.pai] : [];
-      return vars.length > 0 && vars.every((it) => Number(it.estoque_atual ?? 0) <= 0);
-    };
-    return [...base].sort((a, b) => Number(semEstoqueGrupo(a)) - Number(semEstoqueGrupo(b)));
+    return [...base].sort((a, b) => Number(grupoCatalogoSemEstoque(a)) - Number(grupoCatalogoSemEstoque(b)));
   }, [gruposBase, filtroStatus]);
+
+  const totalSemEstoque = useMemo(() => grupos.filter(grupoCatalogoSemEstoque).length, [grupos]);
 
   // Busca/filtro mudou o recorte — volta pra página 1 (senão pode "sumir" tudo se a
   // página atual não existir mais no resultado novo).
@@ -490,12 +496,27 @@ export default function SellerProdutosPage() {
               (() => {
                 const separarPorFornecedor = fornecedorIdsConectados.length > 1;
                 let fornecedorAnterior: string | null = null;
+                let separadorSemEstoqueMostrado = false;
                 return gruposPaginados.map((grupo) => {
                   const fornecedorDoGrupo = grupo.pai?.fornecedor_id ?? grupo.filhos[0]?.fornecedor_id ?? null;
                   const mostrarCabecalho = separarPorFornecedor && fornecedorDoGrupo !== fornecedorAnterior;
                   fornecedorAnterior = fornecedorDoGrupo;
+                  // Separador antes do PRIMEIRO grupo zerado da página — divide a lista em
+                  // "disponíveis" e "sem estoque" de forma explícita (os kits de foto branca
+                  // pareciam desativados só com o desbotado, achado do Sr Stark 26/12).
+                  const mostrarSeparadorSemEstoque = !separadorSemEstoqueMostrado && grupoCatalogoSemEstoque(grupo);
+                  if (mostrarSeparadorSemEstoque) separadorSemEstoqueMostrado = true;
                   return (
                     <div key={grupo.paiKey}>
+                      {mostrarSeparadorSemEstoque && (
+                        <div className="mb-3 mt-8 flex items-center gap-3 first:mt-0">
+                          <span className="h-px flex-1 bg-[var(--card-border)]" aria-hidden />
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted)]">
+                            Sem estoque ({totalSemEstoque})
+                          </span>
+                          <span className="h-px flex-1 bg-[var(--card-border)]" aria-hidden />
+                        </div>
+                      )}
                       {mostrarCabecalho && (
                         <div className="mb-3 mt-8 border-b border-[var(--card-border)] pb-2 first:mt-0">
                           <h3 className="text-sm font-semibold text-[var(--foreground)]">

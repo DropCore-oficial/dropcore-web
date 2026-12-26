@@ -542,6 +542,13 @@ export function SellerListaGrupoArmazem({
             </button>
             <div className="relative flex h-[3.625rem] w-[3.625rem] shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--card-border)] bg-[var(--muted)]/10 p-0.5 sm:h-20 sm:w-20">
               <MiniaturaListaGrupoSeller g={grupo} />
+              {/* Selo na foto (padrão Shopee) — diferencia o zerado de verdade do card que
+                  só tem foto clara (kits brancos pareciam desativados, 26/12). */}
+              {sg === "sem_estoque" && (
+                <span className="absolute inset-x-0 bottom-0 bg-neutral-900/80 py-0.5 text-center text-[8px] font-bold uppercase tracking-wide text-white sm:text-[9px]">
+                  Esgotado
+                </span>
+              )}
             </div>
           </div>
           <div className="min-w-0 flex-1">
