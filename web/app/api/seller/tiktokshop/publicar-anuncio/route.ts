@@ -195,6 +195,11 @@ export async function POST(req: Request) {
   const algumaTemTamanho = candidatas.some((r) => Boolean(r.tamanho?.trim()));
   const publicaveis: Array<{ row: SkuRow; atributos: Array<{ nome: string; valor: string }> }> = [];
   const ignoradas: { sku: string; motivo: string }[] = [];
+  // Combinação Cor+Tamanho repetida derruba o produto INTEIRO no TikTok ("Resource
+  // Already Exists" — caso real CONKIT002005 × 002011, 27/12: mesma "Caramelo e Amarelo
+  // ÚNICO" duas vezes no cadastro). Publica a 1ª e ignora a repetida com aviso, em vez
+  // de falhar tudo.
+  const comboVisto = new Map<string, string>();
   for (const r of candidatas) {
     const atributos: Array<{ nome: string; valor: string }> = [];
     if (algumaTemCor) {
@@ -213,6 +218,16 @@ export async function POST(req: Request) {
       }
       atributos.push({ nome: "Tamanho", valor: tamanho });
     }
+    const combo = atributos.map((a) => `${a.nome}=${a.valor.toUpperCase()}`).join("|");
+    const skuOriginal = comboVisto.get(combo);
+    if (skuOriginal) {
+      ignoradas.push({
+        sku: r.sku,
+        motivo: `combinação de cor/tamanho repetida com ${skuOriginal} — o TikTok exige combinação única; corrija a cor desse SKU no cadastro`,
+      });
+      continue;
+    }
+    comboVisto.set(combo, r.sku);
     publicaveis.push({ row: r, atributos });
   }
   if (publicaveis.length === 0) {
