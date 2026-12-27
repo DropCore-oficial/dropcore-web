@@ -129,6 +129,7 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
   const [cdError, setCdError] = useState<string | null>(null);
   const [cdSavingId, setCdSavingId] = useState<string | null>(null);
   const [cdFornecedorNovo, setCdFornecedorNovo] = useState("");
+  const [cdDesvincularConfirm, setCdDesvincularConfirm] = useState<CdVinculo | null>(null);
   const [cdCortesiaRascunho, setCdCortesiaRascunho] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -240,7 +241,7 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
     }
   }
 
-  async function desvincularFornecedorCd(vinculoId: string) {
+  async function desvincularFornecedorCd(vinculoId: string, confirmarAntesPrazo: boolean) {
     if (!sellerId || !orgId) return;
     setCdSavingId(vinculoId);
     setCdError(null);
@@ -250,10 +251,11 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
       const res = await fetch(`/api/org/sellers/${sellerId}/fornecedor-cd?orgId=${orgId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ vinculo_id: vinculoId, acao: "desvincular" }),
+        body: JSON.stringify({ vinculo_id: vinculoId, acao: "desvincular", confirmar_antes_prazo: confirmarAntesPrazo }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data?.error ?? "Erro ao desvincular.");
+      setCdDesvincularConfirm(null);
       await loadCdVinculos();
     } catch (e: unknown) {
       setCdError(e instanceof Error ? e.message : "Erro ao desvincular.");
@@ -1043,8 +1045,8 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => desvincularFornecedorCd(v.vinculo_id)}
-                                  disabled={cdSavingId === v.vinculo_id || !v.pode_desvincular_agora}
+                                  onClick={() => setCdDesvincularConfirm(v)}
+                                  disabled={cdSavingId === v.vinculo_id}
                                   className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10 disabled:opacity-50"
                                 >
                                   {cdSavingId === v.vinculo_id ? "Salvando..." : "Desvincular"}
@@ -1053,7 +1055,8 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
                               {!v.pode_desvincular_agora && (
                                 <p className="text-[11px] text-[var(--muted)] mt-1">
                                   Trava de {MESES_MINIMOS_COM_FORNECEDOR} meses até{" "}
-                                  {formatDate(v.pode_desvincular_a_partir_de.slice(0, 10))}.
+                                  {formatDate(v.pode_desvincular_a_partir_de.slice(0, 10))} — desvincular antes pede
+                                  confirmação do admin.
                                 </p>
                               )}
                               <div className="mt-2 flex items-center gap-2 flex-wrap border-t border-[var(--card-border)] pt-2">
@@ -1232,6 +1235,55 @@ export function SellerDetailContent({ sellerId }: { sellerId: string }) {
                 <Button variant="secondary" onClick={() => { setModal("edit"); setCdError(null); setCdFornecedorNovo(""); }}>
                   Cancelar
                 </Button>
+              </div>
+            </div>
+          </div>
+        )}
+        {cdDesvincularConfirm && (
+          <div className={MODAL_OVERLAY_CLASS} role="dialog" aria-modal="true">
+            <div className={cn(MODAL_PANEL_CLASS, "max-w-[440px]")}>
+              <div className={cn(MODAL_PANEL_BODY_CLASS, "space-y-3 p-5")}>
+                <h3 className="text-lg font-semibold text-[var(--foreground)]">Desvincular fornecedor?</h3>
+                <p className="text-sm text-[var(--muted)]">
+                  O seller vai perder a conexão com{" "}
+                  <strong className="text-[var(--foreground)]">{cdDesvincularConfirm.fornecedor_nome}</strong> e o
+                  catálogo desse fornecedor sai do painel dele.
+                </p>
+                {!cdDesvincularConfirm.pode_desvincular_agora && (
+                  <div className={cn(AMBER_PREMIUM_SHELL, AMBER_PREMIUM_TEXT_PRIMARY, "rounded-lg p-3 text-[12px] leading-relaxed")}>
+                    A trava de {MESES_MINIMOS_COM_FORNECEDOR} meses só vence em{" "}
+                    <strong>{formatDate(cdDesvincularConfirm.pode_desvincular_a_partir_de.slice(0, 10))}</strong>.
+                    Confirmar aqui desvincula antes do prazo, como liberação do admin.
+                  </div>
+                )}
+                {cdError && <p className="text-[11px] text-[var(--danger)]">{cdError}</p>}
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => { setCdDesvincularConfirm(null); setCdError(null); }}
+                    disabled={cdSavingId === cdDesvincularConfirm.vinculo_id}
+                    className="rounded-md border border-[var(--card-border)] bg-[var(--card)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--foreground)] hover:bg-[var(--muted)]/10 disabled:opacity-50"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      desvincularFornecedorCd(
+                        cdDesvincularConfirm.vinculo_id,
+                        !cdDesvincularConfirm.pode_desvincular_agora
+                      )
+                    }
+                    disabled={cdSavingId === cdDesvincularConfirm.vinculo_id}
+                    className="rounded-md bg-[var(--danger)] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sm hover:opacity-90 disabled:opacity-50 dark:bg-red-500 dark:hover:bg-red-400 dark:ring-1 dark:ring-inset dark:ring-white/20"
+                  >
+                    {cdSavingId === cdDesvincularConfirm.vinculo_id
+                      ? "Desvinculando..."
+                      : cdDesvincularConfirm.pode_desvincular_agora
+                        ? "Desvincular"
+                        : "Desvincular antes do prazo"}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
