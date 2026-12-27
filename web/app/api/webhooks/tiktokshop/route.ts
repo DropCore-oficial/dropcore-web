@@ -11,6 +11,7 @@
  *
  * type 1 = mudança de status de pedido. Status pago/pronto → ingere; CANCELLED →
  * reconcilia cancelamento (estorna saldo bloqueado se o pedido já existia aqui).
+ * type 5 = mudança de status de produto — alerta de anúncio derrubado pela plataforma.
  */
 import { NextResponse, after } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -20,6 +21,7 @@ import { ingerirPedidoTiktokShopPorSeller } from "@/lib/tiktokShopPedidoIngest";
 import { reconciliarCancelamentoPedidoTiktok } from "@/lib/cancelamentoTiktokReconciliacao";
 import { processarStatusPedidoTiktok } from "@/lib/tiktokShopPostadoSync";
 import { detectarDevolucaoTiktokPorPedido } from "@/lib/tiktokShopDevolucaoDeteccao";
+import { processarStatusProdutoTiktok } from "@/lib/tiktokShopProdutoStatusAlerta";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +30,8 @@ export const maxDuration = 60;
 const TYPE_ORDER_STATUS_CHANGE = 1;
 /** Atualização de status de reversão (devolução/reembolso) — tópico 2 do Partner Center. */
 const TYPE_REVERSAL_UPDATE = 2;
+/** Mudança de status de produto (PRODUCT_STATUS_CHANGE) — tópico 5 do Partner Center. */
+const TYPE_PRODUCT_STATUS_CHANGE = 5;
 
 const STATUS_QUE_INGEREM = new Set(["AWAITING_SHIPMENT", "PARTIALLY_SHIPPING", "AWAITING_COLLECTION"]);
 
@@ -83,7 +87,7 @@ export async function POST(req: Request) {
   let body: {
     type?: number;
     shop_id?: string;
-    data?: { order_id?: string; order_status?: string };
+    data?: { order_id?: string; order_status?: string; product_id?: string };
   } = {};
   try {
     body = JSON.parse(rawBody) as typeof body;
@@ -112,6 +116,24 @@ export async function POST(req: Request) {
         await detectarDevolucaoTiktokPorPedido({ sellerId: row.seller_id, orgId: row.org_id, orderId });
       } catch (e) {
         console.error("[webhook tiktokshop] devolucao:", e);
+      }
+    });
+  }
+
+  // Anúncio derrubado pela plataforma: o payload só aponta o produto; o status real vem
+  // da API com o token do seller (seller desativando o próprio anúncio não alerta).
+  const productId = String(body.data?.product_id ?? "").trim();
+  if (body.type === TYPE_PRODUCT_STATUS_CHANGE && shopId && productId) {
+    after(async () => {
+      try {
+        const { data } = await supabaseAdmin.rpc("fn_seller_tiktokshop_integracao_por_shop_id", {
+          p_shop_id: shopId,
+        });
+        const row = (Array.isArray(data) ? data[0] : data) as { seller_id?: string; org_id?: string } | null;
+        if (!row?.seller_id || !row.org_id) return;
+        await processarStatusProdutoTiktok({ sellerId: row.seller_id, orgId: row.org_id, productId });
+      } catch (e) {
+        console.error("[webhook tiktokshop] status produto:", e);
       }
     });
   }

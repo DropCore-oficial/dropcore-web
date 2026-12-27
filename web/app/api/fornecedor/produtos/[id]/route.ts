@@ -10,7 +10,7 @@ import { parseTabelaMedidasRecord } from "@/lib/fornecedorTabelaMedidas";
 import { upsertProdutoTabelaMedidas } from "@/lib/produtoTabelaMedidasDb";
 import { notifyAdminsAlteracaoProdutoPendente } from "@/lib/notifyAdminsAlteracaoProduto";
 import { dispararSyncEstoqueFornecedorSkus } from "@/lib/fornecedorEstoqueSyncOnChange";
-import { PESO_KG_MIN_PLAUSIVEL } from "@/lib/skuPesoPlausivel";
+import { PESO_KG_MIN_PLAUSIVEL, PESO_KG_MAX_PLAUSIVEL } from "@/lib/skuPesoPlausivel";
 import { parseDataImageUrl, BUCKET_PRODUTO_IMAGENS } from "@/lib/fornecedorImagemDataUrl";
 import { optimizeImageBuffer } from "@/lib/imageOptimize";
 import { camposCompartilhadosTocados } from "@/lib/skuCamposCompartilhados";
@@ -188,6 +188,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (typeof pesoEditado === "number" && pesoEditado > 0 && pesoEditado < PESO_KG_MIN_PLAUSIVEL) {
       return NextResponse.json({
         error: `Peso "${pesoEditado}kg" parece errado (menos de 10g) — confira se não digitou grama no lugar de quilo.`,
+      }, { status: 400 });
+    }
+    // Erro inverso (caso real Consenso 2026-12-27: grama digitada como quilo, "250 kg").
+    if (typeof pesoEditado === "number" && pesoEditado > PESO_KG_MAX_PLAUSIVEL) {
+      return NextResponse.json({
+        error: `Peso "${pesoEditado}kg" parece errado (mais de ${PESO_KG_MAX_PLAUSIVEL}kg) — confira se não digitou grama no lugar de quilo (ex.: 250g = 0,25).`,
       }, { status: 400 });
     }
 

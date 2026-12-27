@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
 
-import { montarAtualizacoesPorProduto } from "@/lib/tiktokShopSyncEstoque";
+import { montarAtualizacoesPorProduto, compararEstoqueEnviadoComLido } from "@/lib/tiktokShopSyncEstoque";
 import { extrairSkusDoProdutoTts } from "@/lib/tiktokShopSkuSync";
 
 describe("extrairSkusDoProdutoTts", () => {
@@ -59,5 +59,47 @@ describe("montarAtualizacoesPorProduto", () => {
       new Map([["CAM-P", 20]])
     );
     expect(porProduto.get("prod1")).toEqual([{ skuId: "s1", quantidade: 20 }]);
+  });
+});
+
+describe("compararEstoqueEnviadoComLido", () => {
+  const lido = new Map([
+    ["s1", { total: 15, porWarehouse: new Map([["w1", 12], ["w2", 3]]) }],
+    ["s2", { total: 0, porWarehouse: new Map([["w1", 0]]) }],
+  ]);
+
+  it("com warehouse conhecido compara o valor DAQUELE armazém (é nele que escrevemos)", () => {
+    // s1: mandamos 12 pro w1 e lá tem 12 — o estoque de outro armazém (w2) não é divergência.
+    expect(
+      compararEstoqueEnviadoComLido(
+        [
+          { skuId: "s1", quantidade: 12 },
+          { skuId: "s2", quantidade: 0 },
+        ],
+        lido,
+        "w1"
+      )
+    ).toEqual([]);
+  });
+
+  it("valor diferente no armazém de escrita vira divergência {enviado, gravado}", () => {
+    expect(compararEstoqueEnviadoComLido([{ skuId: "s1", quantidade: 20 }], lido, "w1")).toEqual([
+      { skuId: "s1", enviado: 20, gravado: 12 },
+    ]);
+  });
+
+  it("sem warehouse (loja de armazém único) compara contra o total", () => {
+    expect(compararEstoqueEnviadoComLido([{ skuId: "s1", quantidade: 15 }], lido, null)).toEqual([]);
+    expect(compararEstoqueEnviadoComLido([{ skuId: "s1", quantidade: 12 }], lido, null)).toEqual([
+      { skuId: "s1", enviado: 12, gravado: 15 },
+    ]);
+  });
+
+  it("SKU que não veio na leitura fica de fora (não dá pra afirmar divergência)", () => {
+    expect(compararEstoqueEnviadoComLido([{ skuId: "sumiu", quantidade: 5 }], lido, "w1")).toEqual([]);
+  });
+
+  it("warehouse de escrita ausente na leitura cai no total (não inventa 0)", () => {
+    expect(compararEstoqueEnviadoComLido([{ skuId: "s1", quantidade: 15 }], lido, "w9")).toEqual([]);
   });
 });

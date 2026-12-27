@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
 
-import { tiktokShopSign } from "@/lib/tiktokShopApiClient";
+import { tiktokShopSign, extrairEstoqueLidoInventorySearch } from "@/lib/tiktokShopApiClient";
 
 const SECRET = "test_secret_0123456789";
 const PATH = "/authorization/202309/shops";
@@ -43,5 +43,51 @@ describe("assinatura TikTok Shop (HMAC-SHA256)", () => {
     const a = tiktokShopSign(SECRET, PATH, { b: "2", a: "1", c: "3" });
     const b = tiktokShopSign(SECRET, PATH, { c: "3", a: "1", b: "2" });
     expect(a).toBe(b);
+  });
+});
+
+describe("extrairEstoqueLidoInventorySearch", () => {
+  it("achata por tts_sku_id somando armazéns e guardando o valor por warehouse", () => {
+    const lido = extrairEstoqueLidoInventorySearch({
+      inventory: [
+        {
+          product_id: "prod1",
+          skus: [
+            {
+              id: "s1",
+              seller_sku: "CAM-P",
+              warehouse_inventory: [
+                { warehouse_id: "w1", quantity: 12 },
+                { warehouse_id: "w2", quantity: 3 },
+              ],
+            },
+            { id: "s2", seller_sku: "CAM-M", warehouse_inventory: [{ warehouse_id: "w1", quantity: 0 }] },
+          ],
+        },
+      ],
+    });
+    expect(lido.get("s1")).toEqual({ total: 15, porWarehouse: new Map([["w1", 12], ["w2", 3]]) });
+    expect(lido.get("s2")).toEqual({ total: 0, porWarehouse: new Map([["w1", 0]]) });
+  });
+
+  it("aceita available_quantity no lugar de quantity (nome varia na doc) e ignora sku sem id", () => {
+    const lido = extrairEstoqueLidoInventorySearch({
+      inventory: [
+        {
+          product_id: "p",
+          skus: [
+            { id: "s1", warehouse_inventory: [{ warehouse_id: "w1", available_quantity: 7 }] },
+            { warehouse_inventory: [{ warehouse_id: "w1", quantity: 99 }] },
+          ],
+        },
+      ],
+    });
+    expect(lido.get("s1")?.total).toBe(7);
+    expect(lido.size).toBe(1);
+  });
+
+  it("resposta vazia/sem inventory devolve mapa vazio (leitura inconclusiva não explode)", () => {
+    expect(extrairEstoqueLidoInventorySearch({}).size).toBe(0);
+    expect(extrairEstoqueLidoInventorySearch({ inventory: [{ product_id: "p", skus: null }] }).size).toBe(0);
   });
 });

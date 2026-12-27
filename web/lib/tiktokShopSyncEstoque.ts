@@ -7,17 +7,22 @@
  * Diferenças vs ML:
  * - update é por PRODUTO (lista de sku ids), e pede warehouse_id quando a loja tem mais
  *   de um — resolvemos o armazém de venda uma vez por rodada.
- * - o TikTok não confirma o valor final gravado na resposta (o ML confirma, e foi assim
- *   que pegamos clamp silencioso) — conferência de divergência fica pendente pra Fase 6.
- * - mapa/persistência via RPC (regra 9); falha ainda não alimenta ml_sync_falhas (tabela
- *   ML-específica — decisão da Fase 6).
+ * - o TikTok não confirma o valor final gravado na resposta do update (o ML confirma, e
+ *   foi assim que pegamos clamp silencioso) — aqui a confirmação é uma LEITURA logo após
+ *   a escrita (inventory/search), com UMA releitura após pausa antes de alarmar (leitura
+ *   imediata pode vir defasada; só divergência que persiste vira falha + aviso admin).
+ * - mapa/persistência via RPC (regra 9); falha e divergência alimentam ml_sync_falhas
+ *   com canal "tiktok_shop" (mesmo trilho de retry/alerta admin do ML).
  */
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   getValidTiktokShopAccessToken,
   ttsAtualizarEstoque,
+  ttsBuscarEstoqueProduto,
   ttsBuscarWarehouseVendaId,
+  type TtsEstoqueLidoSku,
 } from "@/lib/tiktokShopApiClient";
+import { notifyAdminsMlSyncDivergencia } from "@/lib/notifyAdminsMlSyncProblema";
 import { estoqueDisponivelParaVenda, aplicarEstoqueSegurancaMl } from "@/lib/skuGrupoEstoqueCalculo";
 import { sincronizarSkuTiktokShop } from "@/lib/tiktokShopSkuSync";
 import { registrarMlSyncFalha, resolverMlSyncFalha } from "@/lib/mlSyncFalhas";
@@ -55,6 +60,32 @@ export function montarAtualizacoesPorProduto(
   }
   return porProduto;
 }
+
+export type DivergenciaEstoqueTts = { skuId: string; enviado: number; gravado: number };
+
+/** Compara o que mandamos com o que a leitura de conferência diz que ficou gravado —
+ * exportada pura pra teste. Com warehouse conhecido compara o valor DAQUELE armazém
+ * (é nele que escrevemos); sem warehouse, o total. SKU que não veio na leitura fica de
+ * fora (não dá pra afirmar divergência). */
+export function compararEstoqueEnviadoComLido(
+  atualizacoes: Array<{ skuId: string; quantidade: number }>,
+  lidoPorSkuId: Map<string, TtsEstoqueLidoSku>,
+  warehouseId: string | null
+): DivergenciaEstoqueTts[] {
+  const divergentes: DivergenciaEstoqueTts[] = [];
+  for (const a of atualizacoes) {
+    const lido = lidoPorSkuId.get(a.skuId);
+    if (!lido) continue;
+    const gravado =
+      warehouseId && lido.porWarehouse.has(warehouseId) ? lido.porWarehouse.get(warehouseId)! : lido.total;
+    if (gravado !== a.quantidade) divergentes.push({ skuId: a.skuId, enviado: a.quantidade, gravado });
+  }
+  return divergentes;
+}
+
+/** Pausa antes da releitura de confirmação — leitura imediata após escrita pode vir
+ * defasada no TikTok; só alarma o que persistir depois dela. */
+const RELEITURA_PAUSA_MS = 1500;
 
 export type SyncTiktokShopEstoqueResult = {
   conectado: boolean;
@@ -126,10 +157,12 @@ export async function syncTiktokShopEstoqueSkusSeller(opts: {
 
   // SKUs por produto — pro registro/resolução de falha por SKU (mesmo padrão do ML).
   const skusPorProduto = new Map<string, string[]>();
+  const skuPorTtsSkuId = new Map<string, string>();
   for (const row of mapRows) {
     const lista = skusPorProduto.get(row.tts_product_id) ?? [];
     lista.push(row.sku);
     skusPorProduto.set(row.tts_product_id, lista);
+    skuPorTtsSkuId.set(`${row.tts_product_id}:${row.tts_sku_id}`, row.sku);
   }
 
   const result: SyncTiktokShopEstoqueResult = { conectado: true, produtos_atualizados: 0, falhas: [] };
@@ -140,7 +173,61 @@ export async function syncTiktokShopEstoqueSkusSeller(opts: {
     const skusDoProduto = skusPorProduto.get(productId) ?? [];
     if (r.ok) {
       result.produtos_atualizados += 1;
+
+      // Confirmação de escrita (decisão 2026-12-26): o update aceito (code 0) não garante
+      // o valor gravado — lê de volta e compara, igual à confirmação que o ML dá na
+      // resposta (e que já pegou clamp silencioso causando overselling real). Leitura
+      // falhando NÃO alarma: sem leitura não dá pra afirmar divergência.
+      let divergentes: DivergenciaEstoqueTts[] = [];
+      const lido = await ttsBuscarEstoqueProduto(productId, ctx);
+      if (lido) {
+        divergentes = compararEstoqueEnviadoComLido(atualizacoes, lido, warehouseId);
+        if (divergentes.length > 0) {
+          await sleep(RELEITURA_PAUSA_MS);
+          const relido = await ttsBuscarEstoqueProduto(productId, ctx);
+          // Releitura falhou → mantém a 1ª leitura (entre alarmar à toa e deixar passar
+          // overselling silencioso, alarma — é sino/e-mail de admin, não do seller).
+          if (relido) divergentes = compararEstoqueEnviadoComLido(atualizacoes, relido, warehouseId);
+        }
+      }
+
+      const skusDivergentes = new Set<string>();
+      for (const d of divergentes) {
+        const sku = skuPorTtsSkuId.get(`${productId}:${d.skuId}`) ?? d.skuId;
+        skusDivergentes.add(sku);
+        const erro = `TikTok Shop gravou ${d.gravado} no lugar de ${d.enviado} (update aceito mas leitura de conferência diferente)`;
+        await registrarMlSyncFalha({
+          orgId: opts.orgId,
+          sellerId: opts.sellerId,
+          fornecedorId: opts.fornecedorId,
+          tipo: "estoque_push",
+          sku,
+          mlItemId: productId,
+          erro,
+          canal: "tiktok_shop",
+        });
+        const { data: sellerRow } = await supabaseAdmin.from("sellers").select("nome").eq("id", opts.sellerId).maybeSingle();
+        await notifyAdminsMlSyncDivergencia({
+          org_id: opts.orgId,
+          seller_id: opts.sellerId,
+          seller_nome: sellerRow?.nome ?? null,
+          fornecedor_id: opts.fornecedorId,
+          sku,
+          ml_item_id: productId,
+          enviado: d.enviado,
+          confirmado: d.gravado,
+          canal: "tiktok_shop",
+        });
+      }
+      if (divergentes.length > 0) {
+        result.falhas.push({
+          tts_product_id: productId,
+          erro: `Divergência de estoque confirmada em ${divergentes.length} SKU(s).`,
+        });
+      }
+
       for (const sku of skusDoProduto) {
+        if (skusDivergentes.has(sku)) continue;
         await resolverMlSyncFalha({ sellerId: opts.sellerId, tipo: "estoque_push", sku, canal: "tiktok_shop" });
       }
     } else {

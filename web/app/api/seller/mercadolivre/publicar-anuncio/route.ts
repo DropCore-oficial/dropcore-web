@@ -438,14 +438,18 @@ export async function POST(req: Request) {
   if (base.peso_kg != null && base.peso_kg >= PESO_KG_MIN_PLAUSIVEL) {
     atributosEmbalagem.push({ id: "SELLER_PACKAGE_WEIGHT", valueName: `${Math.round(base.peso_kg * 1000)} g` });
   }
+  // SEMPRE inteiro — o ML recusa "25.2 cm" com validation_error "Only integers are
+  // accepted for dimensions and weight" (caso real 2026-12-27: kit da Consenso com
+  // dimensões derivadas 25.2×18.9×6.3 teve as 5 variantes recusadas em produção;
+  // produto avulso nunca tropeçou porque o cadastro manual sai inteiro).
   if (base.comprimento_cm != null && base.comprimento_cm > 0) {
-    atributosEmbalagem.push({ id: "SELLER_PACKAGE_LENGTH", valueName: `${base.comprimento_cm} cm` });
+    atributosEmbalagem.push({ id: "SELLER_PACKAGE_LENGTH", valueName: `${Math.max(1, Math.round(base.comprimento_cm))} cm` });
   }
   if (base.largura_cm != null && base.largura_cm > 0) {
-    atributosEmbalagem.push({ id: "SELLER_PACKAGE_WIDTH", valueName: `${base.largura_cm} cm` });
+    atributosEmbalagem.push({ id: "SELLER_PACKAGE_WIDTH", valueName: `${Math.max(1, Math.round(base.largura_cm))} cm` });
   }
   if (base.altura_cm != null && base.altura_cm > 0) {
-    atributosEmbalagem.push({ id: "SELLER_PACKAGE_HEIGHT", valueName: `${base.altura_cm} cm` });
+    atributosEmbalagem.push({ id: "SELLER_PACKAGE_HEIGHT", valueName: `${Math.max(1, Math.round(base.altura_cm))} cm` });
   }
 
   // Tipo de manga / Gola / Caimento / Ocasiões — nunca pedidos de novo no cadastro, resolvidos

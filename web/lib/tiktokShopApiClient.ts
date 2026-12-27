@@ -301,6 +301,203 @@ export async function ttsBuscarTodosProdutos(ctx: TiktokShopAuthContext): Promis
   return produtos;
 }
 
+/** Detalhe de 1 produto (GET /products/{id}) — usado pelo alerta de anúncio derrubado:
+ * o payload do webhook é só ponteiro, o status real vem sempre daqui. null = falha de
+ * API OU produto que não existe mais (quem chama não alarma em cima de null). */
+export async function ttsBuscarProduto(
+  productId: string,
+  ctx: TiktokShopAuthContext
+): Promise<TiktokShopProduto | null> {
+  const res = await ttsGet<TiktokShopProduto>(`/product/202309/products/${productId}`, ctx);
+  if (!res.ok) {
+    console.error("[tiktokShopApiClient] ttsBuscarProduto falhou:", productId, res.erro, "code:", res.code);
+    return null;
+  }
+  return res.data?.id ? res.data : null;
+}
+
+/** Categoria-folha recomendada pela própria TikTok a partir do título do produto —
+ * caminho do publicar com 1 clique (sem pedir cadastro de categoria TikTok ao
+ * fornecedor, diferente do ML que usa a aba preenchida no cadastro). Formato da
+ * resposta varia na doc (leaf_category_id direto OU cadeia de categorias) — aceita os
+ * dois. null = sem recomendação utilizável. */
+export async function ttsRecomendarCategoriaId(
+  titulo: string,
+  ctx: TiktokShopAuthContext
+): Promise<{ id: string; nome: string | null } | null> {
+  const res = await ttsPost<{
+    leaf_category_id?: string | null;
+    categories?: Array<{
+      id?: string | number;
+      name?: string | null;
+      local_name?: string | null;
+      is_leaf?: boolean;
+      level?: number;
+    }> | null;
+  }>("/product/202309/categories/recommend", ctx, { product_title: titulo });
+  if (!res.ok) {
+    console.error("[tiktokShopApiClient] ttsRecomendarCategoriaId falhou:", res.erro, "code:", res.code);
+    return null;
+  }
+  if (res.data.leaf_category_id) return { id: String(res.data.leaf_category_id), nome: null };
+  const cats = res.data.categories ?? [];
+  const folha = cats.find((c) => c.is_leaf) ?? cats[cats.length - 1];
+  if (!folha?.id) return null;
+  return { id: String(folha.id), nome: folha.local_name?.trim() || folha.name?.trim() || null };
+}
+
+export type TtsImagemUseCase = "MAIN_IMAGE" | "ATTRIBUTE_IMAGE" | "DESCRIPTION_IMAGE" | "SIZE_CHART_IMAGE";
+
+/**
+ * Sobe uma imagem pro acervo de produto do TikTok (multipart) e devolve a `uri` que o
+ * criar/editar produto exige — imagem externa por URL não é aceita, todo arquivo passa
+ * por aqui. O corpo multipart NÃO entra na assinatura (regra da doc: só path+query,
+ * diferente do JSON) — por isso não usa o ttsRequest.
+ */
+export async function ttsUploadImagemProduto(
+  imagemUrl: string,
+  ctx: TiktokShopAuthContext
+): Promise<{ ok: true; uri: string } | { ok: false; erro: string }> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45_000);
+  let bytes: Uint8Array<ArrayBuffer>;
+  let contentType = "image/jpeg";
+  try {
+    const res = await fetch(imagemUrl, { signal: ctrl.signal, cache: "no-store" });
+    if (!res.ok) return { ok: false, erro: `Download da imagem falhou (HTTP ${res.status}).` };
+    contentType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
+    bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length === 0) return { ok: false, erro: "Download da imagem veio vazio." };
+  } catch (e: unknown) {
+    return { ok: false, erro: e instanceof Error ? e.message : "Falha no download da imagem." };
+  } finally {
+    clearTimeout(timer);
+  }
+  return ttsUploadImagemBytes(bytes, contentType, "MAIN_IMAGE", ctx);
+}
+
+/** Upload de imagem a partir de bytes já em mãos (ex.: tabela de medidas gerada pelo
+ * próprio DropCore) — mesmo endpoint multipart do upload por URL. */
+export async function ttsUploadImagemBytes(
+  bytes: Uint8Array<ArrayBuffer> | Buffer,
+  contentType: string,
+  useCase: TtsImagemUseCase,
+  ctx: TiktokShopAuthContext
+): Promise<{ ok: true; uri: string } | { ok: false; erro: string }> {
+  const { appKey, appSecret } = getTiktokShopAppCredentials();
+  const path = "/product/202309/images/upload";
+  // SEM shop_cipher — endpoint de nível de conta; o TikTok recusa com "The 'shop_cipher'
+  // query parameter is not required for this endpoint" (erro real, 2026-12-27).
+  const query: Record<string, string> = {
+    app_key: appKey,
+    timestamp: String(Math.floor(Date.now() / 1000)),
+  };
+  query.sign = tiktokShopSign(appSecret, path, query);
+
+  const form = new FormData();
+  // Cópia pra um ArrayBuffer "puro" — o TS recusa Buffer direto no Blob (o tipo do
+  // Buffer admite SharedArrayBuffer, nunca o nosso caso real).
+  const blobBytes = new Uint8Array(bytes.byteLength);
+  blobBytes.set(bytes);
+  form.append("data", new Blob([blobBytes], { type: contentType }), "imagem.jpg");
+  form.append("use_case", useCase);
+
+  const res = await fetch(`${TTS_API_BASE}${path}?${new URLSearchParams(query).toString()}`, {
+    method: "POST",
+    headers: { "x-tts-access-token": ctx.accessToken },
+    body: form,
+    cache: "no-store",
+  });
+  const json = (await res.json().catch(() => ({}))) as TtsEnvelope<{ uri?: string | null }>;
+  if (!res.ok || json.code !== 0 || !json.data?.uri) {
+    return { ok: false, erro: json.message?.trim() || `TikTok Shop HTTP ${res.status} no upload de imagem` };
+  }
+  return { ok: true, uri: json.data.uri };
+}
+
+export type TtsNovoProdutoSku = {
+  sellerSku: string;
+  precoBrl: number;
+  quantidade: number;
+  /** Cor/Tamanho da variante — texto livre (a API aceita name+value_name sem id). */
+  atributosVenda: Array<{ nome: string; valor: string }>;
+  /** uri (já upada) da foto da variante — vai no 1º atributo de venda (padrão da doc). */
+  imagemUri?: string | null;
+};
+
+export type TtsCriarProdutoResultado =
+  | { ok: true; productId: string; skus: Array<{ id: string; seller_sku: string | null }> }
+  | { ok: false; erro: string };
+
+/** Cria UM produto com todas as variantes (modelo do TikTok: 1 produto, N skus com
+ * sales_attributes — diferente do ML pai+filhos). O produto nasce em análise do TikTok
+ * (status PENDING) antes de ir ao ar. */
+export async function ttsCriarProduto(
+  payload: {
+    titulo: string;
+    descricaoHtml: string;
+    categoryId: string;
+    imagensUri: string[];
+    skus: TtsNovoProdutoSku[];
+    warehouseId: string | null;
+    pesoKg: number | null;
+    dimensoesCm: { comprimento: number | null; largura: number | null; altura: number | null };
+    /** uri (já upada com use_case SIZE_CHART_IMAGE) — obrigatória em categoria de
+     * vestuário ("size chart image is empty", erro real 2026-12-27). */
+    sizeChartUri?: string | null;
+  },
+  ctx: TiktokShopAuthContext
+): Promise<TtsCriarProdutoResultado> {
+  const body: Record<string, unknown> = {
+    save_mode: "LISTING",
+    title: payload.titulo,
+    description: payload.descricaoHtml,
+    category_id: payload.categoryId,
+    main_images: payload.imagensUri.map((uri) => ({ uri })),
+    skus: payload.skus.map((s) => ({
+      seller_sku: s.sellerSku,
+      price: { amount: s.precoBrl.toFixed(2), currency: "BRL" },
+      inventory: [
+        { ...(payload.warehouseId ? { warehouse_id: payload.warehouseId } : {}), quantity: s.quantidade },
+      ],
+      sales_attributes: s.atributosVenda.map((a, idx) => ({
+        name: a.nome,
+        value_name: a.valor,
+        ...(idx === 0 && s.imagemUri ? { sku_img: { uri: s.imagemUri } } : {}),
+      })),
+    })),
+  };
+  if (payload.sizeChartUri) {
+    body.size_chart = { image: { uri: payload.sizeChartUri } };
+  }
+  if (payload.pesoKg != null && payload.pesoKg > 0) {
+    body.package_weight = { value: payload.pesoKg.toFixed(3), unit: "KILOGRAM" };
+  }
+  const { comprimento, largura, altura } = payload.dimensoesCm;
+  if (comprimento && largura && altura && comprimento > 0 && largura > 0 && altura > 0) {
+    body.package_dimensions = {
+      length: String(Math.round(comprimento)),
+      width: String(Math.round(largura)),
+      height: String(Math.round(altura)),
+      unit: "CENTIMETER",
+    };
+  }
+
+  const res = await ttsPost<{
+    product_id?: string | number | null;
+    skus?: Array<{ id?: string | number | null; seller_sku?: string | null }> | null;
+  }>("/product/202309/products", ctx, body);
+  if (!res.ok) return { ok: false, erro: res.erro };
+  if (!res.data.product_id) return { ok: false, erro: "TikTok Shop não retornou product_id na criação." };
+  return {
+    ok: true,
+    productId: String(res.data.product_id),
+    skus: (res.data.skus ?? [])
+      .filter((s) => s?.id != null)
+      .map((s) => ({ id: String(s.id), seller_sku: s.seller_sku ?? null })),
+  };
+}
+
 export type TiktokShopWarehouse = {
   id: string;
   type?: string | null;
@@ -320,9 +517,9 @@ export async function ttsBuscarWarehouseVendaId(ctx: TiktokShopAuthContext): Pro
 }
 
 /** Atualiza estoque de SKUs de UM produto (POST /inventory/update). O TikTok não devolve
- * o valor final gravado (diferente do ML, que confirma e já nos pegou clampando em
- * silêncio) — por enquanto sucesso = code 0; conferência de divergência fica pra quando
- * houver endpoint de leitura barato na Fase 6. */
+ * o valor final gravado na resposta (diferente do ML) — a confirmação é feita pelo
+ * chamador com uma leitura logo em seguida (ttsBuscarEstoqueProduto), pra pegar clamp/
+ * ignore silencioso igual pegamos no ML. */
 export async function ttsAtualizarEstoque(
   productId: string,
   atualizacoes: Array<{ skuId: string; quantidade: number }>,
@@ -341,6 +538,64 @@ export async function ttsAtualizarEstoque(
   );
   if (!res.ok) return { ok: false, erro: res.erro, code: res.code };
   return { ok: true };
+}
+
+export type TtsInventoryResponse = {
+  inventory?: Array<{
+    product_id?: string;
+    skus?: Array<{
+      id?: string;
+      seller_sku?: string | null;
+      /** Nome do campo varia entre versões/regiões da doc — aceitar os dois. */
+      warehouse_inventory?: Array<{
+        warehouse_id?: string | null;
+        quantity?: number | null;
+        available_quantity?: number | null;
+      }> | null;
+    }> | null;
+  }> | null;
+};
+
+export type TtsEstoqueLidoSku = { total: number; porWarehouse: Map<string, number> };
+
+/** Achata a resposta do inventory/search em (tts_sku_id → quantidades) — exportada pura
+ * pra teste. Campo de quantidade defensivo (quantity/available_quantity, mesmo espírito
+ * do `quantity?` dos line_items). */
+export function extrairEstoqueLidoInventorySearch(
+  data: TtsInventoryResponse
+): Map<string, TtsEstoqueLidoSku> {
+  const porSkuId = new Map<string, TtsEstoqueLidoSku>();
+  for (const produto of data.inventory ?? []) {
+    for (const sku of produto.skus ?? []) {
+      if (!sku.id) continue;
+      const lido: TtsEstoqueLidoSku = { total: 0, porWarehouse: new Map() };
+      for (const w of sku.warehouse_inventory ?? []) {
+        const qtd = Number(w.quantity ?? w.available_quantity ?? 0);
+        if (!Number.isFinite(qtd)) continue;
+        lido.total += qtd;
+        if (w.warehouse_id) lido.porWarehouse.set(w.warehouse_id, qtd);
+      }
+      porSkuId.set(sku.id, lido);
+    }
+  }
+  return porSkuId;
+}
+
+/** Lê o estoque REAL gravado no TikTok pros SKUs de um produto (POST /inventory/search) —
+ * é a confirmação de escrita que a resposta do inventory/update não dá. null = falha de
+ * leitura (não dá pra afirmar divergência; quem chama não alarma). */
+export async function ttsBuscarEstoqueProduto(
+  productId: string,
+  ctx: TiktokShopAuthContext
+): Promise<Map<string, TtsEstoqueLidoSku> | null> {
+  const res = await ttsPost<TtsInventoryResponse>("/product/202309/inventory/search", ctx, {
+    product_ids: [productId],
+  });
+  if (!res.ok) {
+    console.error("[tiktokShopApiClient] ttsBuscarEstoqueProduto falhou:", productId, res.erro, "code:", res.code);
+    return null;
+  }
+  return extrairEstoqueLidoInventorySearch(res.data);
 }
 
 export type TiktokShopReturn = {

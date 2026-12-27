@@ -25,7 +25,7 @@ import { upsertProdutoTabelaMedidas } from "@/lib/produtoTabelaMedidasDb";
 import { parseTabelaMedidasRecord, type TabelaMedidasPayload } from "@/lib/fornecedorTabelaMedidas";
 import { parseDataImageUrl, BUCKET_PRODUTO_IMAGENS } from "@/lib/fornecedorImagemDataUrl";
 import { optimizeImageBuffer } from "@/lib/imageOptimize";
-import { PESO_KG_MIN_PLAUSIVEL } from "@/lib/skuPesoPlausivel";
+import { PESO_KG_MIN_PLAUSIVEL, PESO_KG_MAX_PLAUSIVEL } from "@/lib/skuPesoPlausivel";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -321,6 +321,13 @@ export async function POST(req: Request) {
     if (peso_kg != null && peso_kg < PESO_KG_MIN_PLAUSIVEL) {
       return NextResponse.json({
         error: `Peso "${peso_kg}kg" parece errado (menos de 10g) — confira se não digitou grama no lugar de quilo.`,
+      }, { status: 400 });
+    }
+    // Erro inverso (caso real Consenso 2026-12-27: grama digitada como quilo — vestido
+    // "250 kg" passou liso aqui e foi parar no ML/TikTok).
+    if (peso_kg != null && peso_kg > PESO_KG_MAX_PLAUSIVEL) {
+      return NextResponse.json({
+        error: `Peso "${peso_kg}kg" parece errado (mais de ${PESO_KG_MAX_PLAUSIVEL}kg) — confira se não digitou grama no lugar de quilo (ex.: 250g = 0,25).`,
       }, { status: 400 });
     }
 

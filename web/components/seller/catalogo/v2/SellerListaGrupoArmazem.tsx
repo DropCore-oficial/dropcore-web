@@ -36,18 +36,24 @@ const BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" 
 
 const BULK_MENU_WIDTH_PX = 216;
 
-function ModalMercadoLivreResultado({
+function ModalPublicacaoResultado({
+  titulo,
+  publicandoMensagem,
   nome,
   publicando,
   resultado,
   onFechar,
 }: {
+  /** "Publicar no Mercado Livre" | "Publicar no TikTok Shop" — mesmo modal pros 2 canais. */
+  titulo: string;
+  publicandoMensagem: string;
   nome: string;
   publicando: boolean;
   resultado: {
     ok: boolean;
     erro?: string;
-    publicadas: { sku: string; ml_permalink: string }[];
+    aviso?: string;
+    publicadas: { sku: string; ml_permalink?: string }[];
     ignoradas: { sku: string; motivo: string }[];
   } | null;
   onFechar: () => void;
@@ -55,7 +61,7 @@ function ModalMercadoLivreResultado({
   return (
     <ModalOverlay onBackdropClick={onFechar}>
       <div className="flex items-center justify-between gap-3 border-b border-[var(--card-border)] px-5 py-4">
-        <h2 className="min-w-0 truncate text-sm font-semibold text-[var(--foreground)]">Publicar no Mercado Livre</h2>
+        <h2 className="min-w-0 truncate text-sm font-semibold text-[var(--foreground)]">{titulo}</h2>
         <button
           type="button"
           onClick={onFechar}
@@ -71,11 +77,14 @@ function ModalMercadoLivreResultado({
         {publicando ? (
           <div className="flex items-center gap-2.5 py-3 text-[var(--foreground)]">
             <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[var(--muted)]/30 border-t-emerald-600" aria-hidden />
-            Publicando no Mercado Livre — pode levar alguns segundos (1 anúncio por variante)…
+            {publicandoMensagem}
           </div>
         ) : resultado ? (
           <div className="space-y-4">
             {resultado.erro && <p className={cn(DANGER_PREMIUM_TEXT_PRIMARY, "text-sm")}>{resultado.erro}</p>}
+            {resultado.aviso && !resultado.erro && (
+              <p className="text-[13px] text-[var(--muted)]">{resultado.aviso}</p>
+            )}
             {resultado.publicadas.length > 0 && (
               <div>
                 <p className={cn(SUCCESS_PREMIUM_TEXT_PRIMARY, "mb-1.5 text-[13px] font-semibold")}>
@@ -85,14 +94,16 @@ function ModalMercadoLivreResultado({
                   {resultado.publicadas.map((p) => (
                     <li key={p.sku} className="flex items-center justify-between gap-2">
                       <span className="truncate font-mono text-[var(--muted)]">{p.sku}</span>
-                      <a
-                        href={p.ml_permalink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="shrink-0 font-medium text-emerald-700 underline underline-offset-2 dark:text-emerald-400"
-                      >
-                        Ver anúncio
-                      </a>
+                      {p.ml_permalink ? (
+                        <a
+                          href={p.ml_permalink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="shrink-0 font-medium text-emerald-700 underline underline-offset-2 dark:text-emerald-400"
+                        >
+                          Ver anúncio
+                        </a>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -134,9 +145,13 @@ function ModalMercadoLivreResultado({
 function ProdutoAcoesMenu({
   onPublicarMercadoLivre,
   publicandoMl = false,
+  onPublicarTiktokShop,
+  publicandoTts = false,
 }: {
   onPublicarMercadoLivre?: () => void;
   publicandoMl?: boolean;
+  onPublicarTiktokShop?: () => void;
+  publicandoTts?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
@@ -204,6 +219,20 @@ function ProdutoAcoesMenu({
                 className="flex w-full whitespace-nowrap px-3.5 py-2.5 text-left text-[13px] text-[var(--foreground)] hover:bg-[var(--muted)]/12 disabled:opacity-50"
               >
                 {publicandoMl ? "Publicando…" : "Publicar no Mercado Livre"}
+              </button>
+            ) : null}
+            {onPublicarTiktokShop ? (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={publicandoTts}
+                onClick={() => {
+                  onPublicarTiktokShop();
+                  setOpen(false);
+                }}
+                className="flex w-full whitespace-nowrap px-3.5 py-2.5 text-left text-[13px] text-[var(--foreground)] hover:bg-[var(--muted)]/12 disabled:opacity-50"
+              >
+                {publicandoTts ? "Publicando…" : "Publicar no TikTok Shop"}
               </button>
             ) : null}
           </div>,
@@ -384,7 +413,16 @@ export function SellerListaGrupoArmazem({
   const [resultadoMl, setResultadoMl] = useState<{
     ok: boolean;
     erro?: string;
-    publicadas: { sku: string; ml_permalink: string }[];
+    publicadas: { sku: string; ml_permalink?: string }[];
+    ignoradas: { sku: string; motivo: string }[];
+  } | null>(null);
+  const [modalTtsAberto, setModalTtsAberto] = useState(false);
+  const [publicandoTts, setPublicandoTts] = useState(false);
+  const [resultadoTts, setResultadoTts] = useState<{
+    ok: boolean;
+    erro?: string;
+    aviso?: string;
+    publicadas: { sku: string }[];
     ignoradas: { sku: string; motivo: string }[];
   } | null>(null);
 
@@ -419,6 +457,41 @@ export function SellerListaGrupoArmazem({
       setResultadoMl({ ok: false, erro: e instanceof Error ? e.message : "Erro ao publicar no Mercado Livre.", publicadas: [], ignoradas: [] });
     } finally {
       setPublicandoMl(false);
+    }
+  }
+
+  async function handlePublicarTiktok() {
+    setModalTtsAberto(true);
+    setPublicandoTts(true);
+    setResultadoTts(null);
+    try {
+      const {
+        data: { session },
+      } = await supabaseBrowser.auth.getSession();
+      if (!session?.access_token) {
+        setResultadoTts({ ok: false, erro: "Sessão expirada — atualize a página e tente de novo.", publicadas: [], ignoradas: [] });
+        return;
+      }
+      const res = await fetch("/api/seller/tiktokshop/publicar-anuncio", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ sku: grupo.paiKey }),
+      });
+      const j = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        aviso?: string;
+        publicadas?: { sku: string }[];
+        ignoradas?: { sku: string; motivo: string }[];
+      };
+      if (!res.ok) {
+        setResultadoTts({ ok: false, erro: j?.error ?? "Erro ao publicar no TikTok Shop.", publicadas: [], ignoradas: j.ignoradas ?? [] });
+        return;
+      }
+      setResultadoTts({ ok: true, aviso: j.aviso, publicadas: j.publicadas ?? [], ignoradas: j.ignoradas ?? [] });
+    } catch (e: unknown) {
+      setResultadoTts({ ok: false, erro: e instanceof Error ? e.message : "Erro ao publicar no TikTok Shop.", publicadas: [], ignoradas: [] });
+    } finally {
+      setPublicandoTts(false);
     }
   }
 
@@ -574,15 +647,32 @@ export function SellerListaGrupoArmazem({
                 </div>
               </div>
               <span className="shrink-0" onClick={(e) => e.stopPropagation()}>
-                <ProdutoAcoesMenu onPublicarMercadoLivre={handlePublicarMl} publicandoMl={publicandoMl} />
+                <ProdutoAcoesMenu
+                  onPublicarMercadoLivre={handlePublicarMl}
+                  publicandoMl={publicandoMl}
+                  onPublicarTiktokShop={handlePublicarTiktok}
+                  publicandoTts={publicandoTts}
+                />
               </span>
             </div>
             {modalMlAberto && (
-              <ModalMercadoLivreResultado
+              <ModalPublicacaoResultado
+                titulo="Publicar no Mercado Livre"
+                publicandoMensagem="Publicando no Mercado Livre — pode levar alguns segundos (1 anúncio por variante)…"
                 nome={nome}
                 publicando={publicandoMl}
                 resultado={resultadoMl}
                 onFechar={() => setModalMlAberto(false)}
+              />
+            )}
+            {modalTtsAberto && (
+              <ModalPublicacaoResultado
+                titulo="Publicar no TikTok Shop"
+                publicandoMensagem="Publicando no TikTok Shop — subindo fotos e criando o anúncio, pode levar até 1 minuto…"
+                nome={nome}
+                publicando={publicandoTts}
+                resultado={resultadoTts}
+                onFechar={() => setModalTtsAberto(false)}
               />
             )}
             <div className="mt-2 space-y-1 border-t border-[var(--card-border)]/60 pt-2 text-[12px] leading-snug text-[var(--muted)] sm:flex sm:flex-wrap sm:items-center sm:gap-x-2 sm:space-y-0 sm:text-[13px]">

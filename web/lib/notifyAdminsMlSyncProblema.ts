@@ -36,24 +36,49 @@ async function destinatariosAdmin(orgId: string): Promise<string[]> {
     .filter((id): id is string => typeof id === "string" && id.length > 0);
 }
 
-/** Mercado Livre aceitou o PUT (HTTP 200) mas confirmou um valor diferente do que
- * mandamos — exatamente o tipo de silêncio que já causou overselling real (ver
- * DJU003031/Felipão, 2026-11-23). Dispara na hora, não espera acumular. */
+/** O marketplace aceitou a escrita mas o valor final é diferente do que mandamos —
+ * exatamente o tipo de silêncio que já causou overselling real (ver DJU003031/Felipão,
+ * 2026-11-23). Dispara na hora, não espera acumular. No ML a confirmação vem na própria
+ * resposta do PUT; no TikTok Shop é uma leitura logo após a escrita (2026-12-26). */
 export async function notifyAdminsMlSyncDivergencia(params: {
   org_id: string;
   seller_id: string;
   seller_nome?: string | null;
   fornecedor_id: string | null;
   sku: string;
+  /** Id do anúncio no ML ou do produto no TikTok (coluna/metadata de nome histórico). */
   ml_item_id: string;
   enviado: number;
   confirmado: number;
+  canal?: "mercado_livre" | "tiktok_shop";
 }): Promise<void> {
   const destinatarios = await destinatariosAdmin(params.org_id);
   if (destinatarios.length === 0) return;
 
-  const titulo = "Mercado Livre confirmou estoque diferente do enviado";
-  const mensagem = `SKU ${params.sku} (seller ${params.seller_nome ?? params.seller_id}): mandamos ${params.enviado} e o Mercado Livre confirmou ${params.confirmado} no anúncio ${params.ml_item_id}. O PUT foi aceito (HTTP 200) mas o valor final não bate — confira esse anúncio direto na conta do seller.`;
+  const tiktok = params.canal === "tiktok_shop";
+
+  // No TikTok a divergência re-dispara a cada rodada do retry (cron de 1 min, até 100
+  // tentativas) — sem dedupe o admin receberia sino+e-mail POR MINUTO. 1 aviso por
+  // SKU/produto a cada 24h; o retry segue tentando em silêncio. No ML não muda nada:
+  // lá a divergência só re-dispara em push novo (venda/reposição), não em loop.
+  if (tiktok) {
+    const corte = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: recentes } = await supabaseAdmin
+      .from("notifications")
+      .select("id")
+      .eq("user_id", destinatarios[0]!)
+      .eq("tipo", TIPO_DIVERGENCIA)
+      .gte("criado_em", corte)
+      .contains("metadata", { sku: params.sku, ml_item_id: params.ml_item_id, canal: "tiktok_shop" })
+      .limit(1);
+    if (recentes?.length) return;
+  }
+  const titulo = tiktok
+    ? "TikTok Shop gravou estoque diferente do enviado"
+    : "Mercado Livre confirmou estoque diferente do enviado";
+  const mensagem = tiktok
+    ? `SKU ${params.sku} (seller ${params.seller_nome ?? params.seller_id}): mandamos ${params.enviado} e o TikTok Shop ficou com ${params.confirmado} no produto ${params.ml_item_id}. O update foi aceito mas a leitura de conferência não bate — confira esse produto direto na conta do seller.`
+    : `SKU ${params.sku} (seller ${params.seller_nome ?? params.seller_id}): mandamos ${params.enviado} e o Mercado Livre confirmou ${params.confirmado} no anúncio ${params.ml_item_id}. O PUT foi aceito (HTTP 200) mas o valor final não bate — confira esse anúncio direto na conta do seller.`;
 
   await supabaseAdmin.from("notifications").insert(
     destinatarios.map((userId) => ({
@@ -68,6 +93,7 @@ export async function notifyAdminsMlSyncDivergencia(params: {
         ml_item_id: params.ml_item_id,
         enviado: params.enviado,
         confirmado: params.confirmado,
+        canal: params.canal ?? "mercado_livre",
       },
     })),
   );
