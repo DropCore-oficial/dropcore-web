@@ -498,6 +498,22 @@ export async function ttsCriarProduto(
   };
 }
 
+/** Troca SÓ a tabela de medidas de um produto já publicado (partial edit) — usado pra
+ * consertar anúncio publicado com tabela ilegível (tofu da Vercel sem fonte, 28/12). */
+export async function ttsAtualizarSizeChart(
+  productId: string,
+  sizeChartUri: string,
+  ctx: TiktokShopAuthContext
+): Promise<{ ok: true } | { ok: false; erro: string }> {
+  const res = await ttsPost<Record<string, unknown>>(
+    `/product/202309/products/${productId}/partial_edit`,
+    ctx,
+    { size_chart: { image: { uri: sizeChartUri } } }
+  );
+  if (!res.ok) return { ok: false, erro: res.erro };
+  return { ok: true };
+}
+
 export type TiktokShopWarehouse = {
   id: string;
   type?: string | null;

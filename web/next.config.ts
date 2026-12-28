@@ -54,6 +54,13 @@ const nextConfig: NextConfig = {
   },
   // Monorepo: lockfile na raiz do repo; tracing deve ancorar em web/
   outputFileTracingRoot: path.join(process.cwd()),
+  // Fonte embutida pra tabela de medidas do TikTok (fonts/NotoSans-Regular.ttf) — a
+  // serverless da Vercel NÃO tem fonte de sistema: a 1ª tabela gerada em produção saiu
+  // com quadradinhos no lugar das letras (achado real 2026-12-28, conferido no anúncio
+  // publicado). O tracing precisa levar a pasta junto no bundle da rota.
+  outputFileTracingIncludes: {
+    "/api/seller/tiktokshop/publicar-anuncio": ["./fonts/**"],
+  },
   async headers() {
     return [
       {

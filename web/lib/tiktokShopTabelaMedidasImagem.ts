@@ -7,11 +7,18 @@
  *
  * Nenhum dado novo é pedido a ninguém: mesmo insumo da guia de medidas do ML.
  *
- * ATENÇÃO (deploy): texto em SVG renderizado pelo sharp depende de fonte do sistema —
- * validar a 1ª publicação em produção (Vercel) conferindo a imagem no anúncio; se o
- * texto não renderizar lá, embutir fonte via FONTCONFIG_PATH (truque conhecido).
+ * FONTE EMBUTIDA (2026-12-28): a serverless da Vercel não tem NENHUMA fonte de sistema
+ * — a 1ª tabela gerada em produção saiu com quadradinhos (tofu) no lugar das letras,
+ * conferido no anúncio real publicado. Solução: Noto Sans embarcada em `fonts/`
+ * (subset latin, OFL, copiada do @vercel/og que o próprio Next traz) + fonts.conf
+ * gerado em runtime apontando pra ela via FONTCONFIG_FILE ANTES do primeiro render
+ * (fontconfig inicializa preguiçoso e só lê o env uma vez por processo). O bundle da
+ * rota leva a pasta via outputFileTracingIncludes no next.config.ts.
  */
 import sharp from "sharp";
+import { writeFileSync, mkdirSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { parseMedidasCorporaisRecord, CAMPOS_CORPORAIS, type CampoCorporal } from "@/lib/medidasCorporais";
 import { parseEquivalenciasRecord } from "@/lib/equivalenciaTamanhoMl";
 import { ordenarTamanhosLista } from "@/lib/fornecedorVariantesUi";
@@ -141,7 +148,7 @@ export function montarTabelaMedidasSvg(dados: TabelaMedidasDados): string {
   );
   partes.push(`<rect width="${largura}" height="${altura}" fill="#ffffff"/>`);
   partes.push(
-    `<text x="${PAD}" y="${PAD + 48}" font-family="Arial, Helvetica, sans-serif" font-size="40" font-weight="bold" fill="#111111">Tabela de Medidas</text>`
+    `<text x="${PAD}" y="${PAD + 48}" font-family="Noto Sans, Arial, Helvetica, sans-serif" font-size="40" font-weight="bold" fill="#111111">Tabela de Medidas</text>`
   );
 
   // Cabeçalho
@@ -150,11 +157,11 @@ export function montarTabelaMedidasSvg(dados: TabelaMedidasDados): string {
     `<rect x="${PAD}" y="${headerY}" width="${largura - PAD * 2}" height="${HEADER_H}" fill="#f0f0f0"/>`
   );
   partes.push(
-    `<text x="${PAD + 16}" y="${headerY + 41}" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#111111">Tamanho</text>`
+    `<text x="${PAD + 16}" y="${headerY + 41}" font-family="Noto Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#111111">Tamanho</text>`
   );
   dados.colunas.forEach((c, i) => {
     partes.push(
-      `<text x="${xCol(i) + 16}" y="${headerY + 41}" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#111111">${esc(c)}</text>`
+      `<text x="${xCol(i) + 16}" y="${headerY + 41}" font-family="Noto Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#111111">${esc(c)}</text>`
     );
   });
 
@@ -165,11 +172,11 @@ export function montarTabelaMedidasSvg(dados: TabelaMedidasDados): string {
       partes.push(`<rect x="${PAD}" y="${y}" width="${largura - PAD * 2}" height="${ROW}" fill="#fafafa"/>`);
     }
     partes.push(
-      `<text x="${PAD + 16}" y="${y + 41}" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#111111">${esc(linha.tamanho)}</text>`
+      `<text x="${PAD + 16}" y="${y + 41}" font-family="Noto Sans, Arial, Helvetica, sans-serif" font-size="26" font-weight="bold" fill="#111111">${esc(linha.tamanho)}</text>`
     );
     linha.valores.forEach((v, i) => {
       partes.push(
-        `<text x="${xCol(i) + 16}" y="${y + 41}" font-family="Arial, Helvetica, sans-serif" font-size="26" fill="#333333">${esc(v)}</text>`
+        `<text x="${xCol(i) + 16}" y="${y + 41}" font-family="Noto Sans, Arial, Helvetica, sans-serif" font-size="26" fill="#333333">${esc(v)}</text>`
       );
     });
   });
@@ -192,7 +199,7 @@ export function montarTabelaMedidasSvg(dados: TabelaMedidasDados): string {
 
   if (dados.rodape) {
     partes.push(
-      `<text x="${PAD}" y="${gradeFim + 40}" font-family="Arial, Helvetica, sans-serif" font-size="22" fill="#666666">${esc(dados.rodape)}</text>`
+      `<text x="${PAD}" y="${gradeFim + 40}" font-family="Noto Sans, Arial, Helvetica, sans-serif" font-size="22" fill="#666666">${esc(dados.rodape)}</text>`
     );
   }
 
@@ -200,7 +207,37 @@ export function montarTabelaMedidasSvg(dados: TabelaMedidasDados): string {
   return partes.join("");
 }
 
+let fontconfigPronto = false;
+
+/** Aponta o fontconfig pra Noto Sans embarcada — precisa rodar ANTES do 1º render de
+ * texto do processo (depois disso o fontconfig já leu a config e não relê). Se a fonte
+ * não estiver no bundle por algum motivo, segue sem travar (melhor tabela com fonte de
+ * sistema — quando existir — do que publicação quebrada). */
+function garantirFonteEmbutida(): void {
+  if (fontconfigPronto) return;
+  fontconfigPronto = true;
+  try {
+    const fontesDir = path.join(process.cwd(), "fonts");
+    if (!existsSync(path.join(fontesDir, "NotoSans-Regular.ttf"))) {
+      console.error("[tiktokShopTabelaMedidasImagem] fonts/NotoSans-Regular.ttf não encontrada no bundle");
+      return;
+    }
+    const cacheDir = path.join(tmpdir(), "dropcore-fontconfig-cache");
+    mkdirSync(cacheDir, { recursive: true });
+    const confPath = path.join(tmpdir(), "dropcore-fonts.conf");
+    writeFileSync(
+      confPath,
+      `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>${fontesDir}</dir><cachedir>${cacheDir}</cachedir></fontconfig>`
+    );
+    process.env.FONTCONFIG_FILE = confPath;
+    process.env.FONTCONFIG_PATH = tmpdir();
+  } catch (e: unknown) {
+    console.error("[tiktokShopTabelaMedidasImagem] preparar fontconfig:", e);
+  }
+}
+
 /** SVG → PNG (sharp). */
 export async function gerarTabelaMedidasPng(dados: TabelaMedidasDados): Promise<Buffer> {
+  garantirFonteEmbutida();
   return sharp(Buffer.from(montarTabelaMedidasSvg(dados)), { density: 144 }).png().toBuffer();
 }
