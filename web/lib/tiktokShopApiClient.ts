@@ -641,6 +641,28 @@ export async function ttsBuscarReturnsPorPedido(
   return res.data.return_orders ?? [];
 }
 
+/**
+ * "Arranjar envio" (ship/RTS) de um pacote — degrau que o ML não tem: o TikTok SÓ gera o
+ * PDF da etiqueta depois desse POST (erro real do 1º pedido TikTok da vida do sistema,
+ * 29/12/2026: "Documents couldn't be printed before shipped"). `handover_method`
+ * DROP_OFF = decisão do Sr Stark 29/12 ("hoje nós levamos o pedido" — postagem na
+ * agência, não coleta). Idempotente na prática: pacote já despachado volta erro, que o
+ * chamador trata como não-fatal.
+ */
+export async function ttsShipPackage(
+  packageId: string,
+  ctx: TiktokShopAuthContext,
+  handoverMethod: "DROP_OFF" | "PICKUP" = "DROP_OFF"
+): Promise<{ ok: boolean; erro: string | null }> {
+  const res = await ttsPost<Record<string, unknown>>(
+    `/fulfillment/202309/packages/${packageId}/ship`,
+    ctx,
+    { handover_method: handoverMethod }
+  );
+  if (!res.ok) return { ok: false, erro: res.erro };
+  return { ok: true, erro: null };
+}
+
 export type TtsEtiquetaPdfResultado = { pdfBase64: string | null; erro: string | null };
 
 /**
@@ -658,11 +680,23 @@ export async function ttsBuscarEtiquetaPdf(
   const packageId = orderRes.order?.packages?.find((p) => p?.id)?.id ?? null;
   if (!packageId) return { pdfBase64: null, erro: "Pedido ainda sem package_id no TikTok Shop." };
 
-  const docRes = await ttsGet<{ doc_url?: string | null }>(
-    `/fulfillment/202309/packages/${packageId}/shipping_documents`,
-    ctx,
-    { document_type: "SHIPPING_LABEL" }
-  );
+  const buscarDocumento = () =>
+    ttsGet<{ doc_url?: string | null }>(
+      `/fulfillment/202309/packages/${packageId}/shipping_documents`,
+      ctx,
+      { document_type: "SHIPPING_LABEL" }
+    );
+
+  let docRes = await buscarDocumento();
+  // TikTok não gera o documento antes do ship do pacote ("Documents couldn't be printed
+  // before shipped") — arranja o envio (DROP_OFF) e tenta UMA vez de novo na mesma passada.
+  if (!docRes.ok && /before shipped|shipping is arranged/i.test(docRes.erro ?? "")) {
+    const ship = await ttsShipPackage(packageId, ctx, "DROP_OFF");
+    if (!ship.ok) {
+      return { pdfBase64: null, erro: `Ship do pacote falhou: ${ship.erro ?? "erro desconhecido"}` };
+    }
+    docRes = await buscarDocumento();
+  }
   if (!docRes.ok) return { pdfBase64: null, erro: docRes.erro };
   const docUrl = docRes.data.doc_url;
   if (!docUrl) return { pdfBase64: null, erro: "TikTok Shop ainda não liberou o documento de envio (sem doc_url)." };
