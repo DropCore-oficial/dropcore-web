@@ -9,7 +9,10 @@
  * Agendamento: Supabase pg_cron (web/scripts/add-cron-nota-fiscal-pendente-9h-brt.sql).
  */
 import { NextResponse } from "next/server";
-import { notificarSellersNotaFiscalPendente } from "@/lib/notifySellerNotaFiscalPendente";
+import {
+  notificarSellersNotaFiscalPendente,
+  notificarSellersNotaFiscalPendenteTiktok,
+} from "@/lib/notifySellerNotaFiscalPendente";
 import { whatsappPedidosTravadosResumoAdmins } from "@/lib/notifyAdminsPedidosTravadosResumo";
 import { whatsappContestacoesPendentesAdmins } from "@/lib/notifyAdminsContestacoesPendentesWhatsApp";
 
@@ -33,9 +36,12 @@ async function handle(req: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
   const avisados = await notificarSellersNotaFiscalPendente();
+  // TikTok na mesma janela diária — pedido travado por NF-e lá morria mudo (caso real
+  // Felipão 2026-12-29, 1º pedido TikTok do sistema).
+  const avisadosTiktok = await notificarSellersNotaFiscalPendenteTiktok();
   await whatsappPedidosTravadosResumoAdmins();
   await whatsappContestacoesPendentesAdmins();
-  return NextResponse.json({ ok: true, sellers_avisados: avisados });
+  return NextResponse.json({ ok: true, sellers_avisados: avisados, sellers_avisados_tiktok: avisadosTiktok });
 }
 
 export async function GET(req: Request) {
